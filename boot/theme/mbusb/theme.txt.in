@@ -1,0 +1,100 @@
+# MultiBoot USB Manager — тема gfxmenu (шаблон).
+# ${имя} заменяет команда mbusb_template значением переменной GRUB "имя".
+# Пути абсолютные: готовая тема лежит в (proc), а не рядом с картинками.
+
+title-text: ""
+desktop-image: "${mbusb_bg}"
+desktop-image-scale-method: "stretch"
+desktop-color: "#0f1115"
+terminal-font: "DejaVu Sans Mono Regular 16"
+terminal-left: "6%"
+terminal-top: "16%"
+terminal-width: "88%"
+terminal-height: "72%"
+terminal-border: "0"
+message-font: "DejaVu Sans Regular 16"
+message-color: "#e6e8eb"
+message-bg-color: "#0f1115"
+
++ image {
+    left = 6%
+    top = 4%
+    file = "${mbusb_logo}"
+}
+
++ label {
+    left = 6%+80
+    top = 4%+2
+    width = 60%
+    height = 36
+    text = "MultiBoot USB Manager"
+    font = "DejaVu Sans Bold 28"
+    color = "#f1f3f5"
+}
+
++ label {
+    left = 6%+82
+    top = 4%+42
+    width = 50%
+    height = 22
+    text = "v${mbusb_version}"
+    font = "DejaVu Sans Regular 14"
+    color = "#7d8696"
+}
+
++ label {
+    left = 30%
+    top = 4%+44
+    width = 64%
+    height = 22
+    align = "right"
+    text = "${mbusb_hdr}"
+    font = "DejaVu Sans Regular 14"
+    color = "#9aa3b2"
+}
+
++ boot_menu {
+    left = 6%
+    top = 17%
+    width = 88%
+    height = 68%
+    item_font = "DejaVu Sans Regular 18"
+    selected_item_font = "DejaVu Sans Bold 18"
+    item_color = "#c3c9d3"
+    selected_item_color = "#ffffff"
+    icon_width = 28
+    icon_height = 28
+    item_icon_space = 14
+    item_height = 34
+    item_padding = 6
+    item_spacing = 14
+    selected_item_pixmap_style = "${mbusb_theme_dir}/select_*.png"
+    menu_pixmap_style = "${mbusb_theme_dir}/panel_*.png"
+    scrollbar = true
+    scrollbar_width = 10
+    scrollbar_frame = "${mbusb_theme_dir}/scroll_*.png"
+    scrollbar_thumb = "${mbusb_theme_dir}/thumb_*.png"
+}
+
++ label {
+    id = "__timeout__"
+    left = 6%
+    top = 88%
+    width = 88%
+    height = 22
+    align = "center"
+    text = "${mbusb_timeout_text}"
+    font = "DejaVu Sans Regular 16"
+    color = "#60a5fa"
+}
+
++ label {
+    left = 6%
+    top = 94%
+    width = 88%
+    height = 22
+    align = "center"
+    text = "${mbusb_hint}"
+    font = "DejaVu Sans Regular 14"
+    color = "#6b7383"
+}
