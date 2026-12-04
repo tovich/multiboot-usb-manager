@@ -253,8 +253,13 @@ class MainWindow(QMainWindow):
     def _task_failed(self, msg):
         title = self._task_title
         self._task_finish()
-        self.status.setText(title + ": ошибка")
-        self.error(title, msg)
+        if msg == worker.CANCELLED:
+            # The user pressed "Отмена": not an error, no message box.
+            self.status.setText(title + ": отменено")
+            self.log(title + ": отменено пользователем")
+        else:
+            self.status.setText(title + ": ошибка")
+            self.error(title, msg)
         self.reload_drive()
 
     def on_cancel(self):
@@ -609,10 +614,12 @@ class MainWindow(QMainWindow):
 
         def job(task):
             problems = []
+            kw = dict(progress=lambda a, b: task.progress.emit(a, b),
+                      cancel=lambda: task.cancelled)
             if sys.platform == "win32":
                 from ..platform.windows.winio import PhysicalDrive
                 with PhysicalDrive(d.number) as pd:
-                    problems += drive.verify_esp(pd.read, state)
+                    problems += drive.verify_esp(pd.read, state, **kw)
                     try:
                         pl = payload_mod.load(payload_path())
                         if pl.version == state.version:
@@ -623,7 +630,7 @@ class MainWindow(QMainWindow):
                 fd = os.open(d.path, os.O_RDONLY)
                 try:
                     read = lambda o, n: os.pread(fd, n, o)  # noqa: E731
-                    problems += drive.verify_esp(read, state)
+                    problems += drive.verify_esp(read, state, **kw)
                     try:
                         pl = payload_mod.load(payload_path())
                         if pl.version == state.version:
@@ -639,6 +646,8 @@ class MainWindow(QMainWindow):
                         problems.append(f"{name} повреждён, меню использует резервную копию")
                     elif st == "damaged":
                         problems.append(f"{name} повреждён, резервной копии нет")
+            if task.cancelled:
+                raise I.Cancelled()
             return problems
 
         def done(problems):
@@ -652,7 +661,7 @@ class MainWindow(QMainWindow):
                 QMessageBox.information(self, "Проверка флешки",
                                         "Файлы загрузчика и настройки в порядке.")
 
-        self.run_task("Проверка флешки", job, on_done=done)
+        self.run_task("Проверка флешки", job, on_done=done, cancellable=True)
 
     def on_open(self):
         if self.root:

@@ -191,7 +191,18 @@ def test_prepare_inspect_update(scheme, fs):
     st = drive.inspect(d.read, size)
     assert st.version == "9.9.9" and st.scheme == scheme and st.esp_label == "MBUSB-EFI"
     assert st.layout.esp.start == lay.esp.start
-    assert drive.verify_esp(d.read, st) == []
+    seen = []
+    assert drive.verify_esp(d.read, st, progress=lambda a, b: seen.append((a, b))) == []
+    assert seen and seen[-1][0] == seen[-1][1] > 0  # progress reaches 100 %
+    assert all(a <= b for a, b in seen)
+    calls = []
+
+    def cancel():
+        calls.append(1)
+        return len(calls) > 1  # stop before the second file
+
+    with pytest.raises(I.Cancelled):
+        drive.verify_esp(d.read, st, cancel=cancel)
     assert drive.verify_bootcode(d.read, st, pl) == []
     if fs == "fat32":
         r = fat32.Reader(lambda o, n: d.read(lay.data.start * 512 + o, n))

@@ -153,27 +153,41 @@ def update_writes(state: DriveState, payload: Payload,
     yield from _boot_writes(lay, payload, read(0, L.SECTOR))
 
 
-def verify_esp(read: Read, state: DriveState) -> list[str]:
+def verify_esp(read: Read, state: DriveState,
+               progress: Callable[[int, int], None] | None = None,
+               cancel: Callable[[], bool] | None = None) -> list[str]:
     """Check the boot files on the drive against the manifest stored with them.
 
     Returns a list of problems (empty: all files present and intact).
+    PROGRESS(done bytes, total bytes) is called after every file; when
+    CANCEL() returns true, images.Cancelled is raised between files.
     """
     import hashlib
+    from .images import Cancelled
     base = state.layout.esp.start * L.SECTOR
     r = fat32.Reader(lambda o, n: read(base + o, n))
     man = r.read_file("multiboot/manifest.sha256")
     if man is None:
         return ["нет multiboot/manifest.sha256 на разделе MBUSB-EFI"]
-    problems = []
+    files = []
     for line in man.decode(errors="replace").splitlines():
         digest, _, path = line.strip().partition("  ")
-        if not path.startswith("esp/"):
-            continue  # bios/ files are checked by comparing the boot sectors
-        data = r.read_file(path[4:])
+        if path.startswith("esp/"):  # bios/ files: checked by comparing the boot sectors
+            st = r.stat(path[4:])
+            files.append((digest, path[4:], st[1] if st and not st[2] else 0))
+    total, done = sum(f[2] for f in files), 0
+    problems = []
+    for digest, path, size in files:
+        if cancel and cancel():
+            raise Cancelled()
+        data = r.read_file(path)
         if data is None:
-            problems.append(f"нет файла {path[4:]}")
+            problems.append(f"нет файла {path}")
         elif hashlib.sha256(data).hexdigest() != digest:
-            problems.append(f"файл повреждён: {path[4:]}")
+            problems.append(f"файл повреждён: {path}")
+        done += size
+        if progress:
+            progress(done, total)
     env = r.read_file(GRUBENV)
     if env is None or len(env) != 1024:
         problems.append("повреждён boot/grub/grubenv")

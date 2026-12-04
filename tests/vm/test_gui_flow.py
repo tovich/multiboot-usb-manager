@@ -147,6 +147,15 @@ def main() -> int:
 
         answers.clear()
         w.on_check()
+        check("check drive: cancel button shown", w.btn_cancel.isVisibleTo(w))
+        w.btn_cancel.click()
+        pump(app, w)
+        check("check drive: cancelled, no message box, status says so",
+              not answers and "отменено" in w.status.text())
+        check("buttons enabled again after cancel", w.btn_check.isEnabled())
+
+        answers.clear()
+        w.on_check()
         pump(app, w)
         check("check drive: no problems", answers and answers[-1][0] == "info")
 

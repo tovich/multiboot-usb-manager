@@ -7,6 +7,9 @@ import traceback
 from PySide6.QtCore import QObject, QThread, Signal
 
 
+CANCELLED = "Отменено"
+
+
 class Task(QObject):
     progress = Signal(object, object)  # done, total (bytes; may exceed 2**31)
     log = Signal(str)
@@ -24,7 +27,7 @@ class Task(QObject):
         except Exception as e:  # noqa: BLE001 - every error goes to the user
             from ..core.images import Cancelled
             if isinstance(e, Cancelled):
-                self.failed.emit("Отменено")
+                self.failed.emit(CANCELLED)
             else:
                 self.log.emit(traceback.format_exc())
                 self.failed.emit(str(e) or e.__class__.__name__)
