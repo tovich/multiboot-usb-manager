@@ -23,6 +23,7 @@ mbusb_images_clear (void)
       grub_free (images[i].category);
       grub_free (images[i].profile);
       grub_free (images[i].params);
+      grub_free (images[i].method);
       grub_free (images[i].sha256);
     }
   grub_free (images);
@@ -95,6 +96,8 @@ mbusb_images_add_kv (const char *section, const char *key, const char *value,
     return set_str (&img->profile, value);
   if (grub_strcmp (key, "params") == 0)
     return set_str (&img->params, value);
+  if (grub_strcmp (key, "method") == 0)
+    return set_str (&img->method, value);
   if (grub_strcmp (key, "sha256") == 0)
     return set_str (&img->sha256, value);
   if (grub_strcmp (key, "priority") == 0)

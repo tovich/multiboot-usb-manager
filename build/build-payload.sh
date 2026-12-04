@@ -75,6 +75,20 @@ python3 "$root/boot/theme/make-assets.py" "$P/esp/boot/grub/themes/mbusb" >/dev/
 "$G/tools/grub-editenv" "$P/esp/boot/grub/grubenv" create
 
 echo "$VERSION" > "$P/esp/multiboot/VERSION"
+# M4 (Windows/WinPE): wimboot and the WinPE helper from build-wimboot.sh.
+for f in wimboot mbusb-pe.exe; do
+  [ -f "$OUT/windows/$f" ] || { echo "build-payload: $OUT/windows/$f missing (run build/build-wimboot.sh)" >&2; exit 1; }
+done
+mkdir -p "$P/esp/multiboot/windows"
+cp "$OUT/windows/wimboot" "$OUT/windows/mbusb-pe.exe" \
+   "$root/boot/windows/winpeshl.ini" "$root/boot/windows/mbusb.ini.in" "$P/esp/multiboot/windows/"
+mkdir -p "$P/esp/multiboot/linux"
+cp "$root"/boot/linux/debian-installer-init "$P/esp/multiboot/linux/"
+# M3 helper: static, so it runs in any initramfs. Reproducible: no paths or
+# build ids in the binary.
+${CC:-gcc} -static -Os -s -Wall -Wextra -Werror -Wl,--build-id=none \
+  -ffile-prefix-map="$root"=. -o "$P/esp/multiboot/linux/mbusb-init" \
+  "$root"/boot/linux/mbusb-init.c
 
 # --- initial contents of the data partition ---
 mkdir -p "$P/data/multiboot/config" "$P/data/multiboot/theme" \

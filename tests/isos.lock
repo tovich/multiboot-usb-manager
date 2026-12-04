@@ -1,0 +1,23 @@
+# Test ISO images (stage 3). sha256 verified against the official checksum files
+# listed in the third column when downloaded (tests/fetch-isos.sh).
+# name size sha256 checksum-source
+ubuntu-24.04.3-live-server-amd64.iso 3303444480 c3514bf0056180d09376462a7a1b4f213c1d6e8ea67fae5c25099c6fd3d8274b https://releases.ubuntu.com/24.04/SHA256SUMS
+linuxmint-22.3-xfce-64bit.iso 3033710592 45a835b5dddaf40e84d776549e0b19b3fbd49673b6cc6434ebddbfcd217df776 https://mirrors.edge.kernel.org/linuxmint/stable/22.3/sha256sum.txt
+debian-live-13.8.0-amd64-standard.iso 2024095744 fc9822eea307a45ad3ff0ab4649c977658710c681cadbf2ae5efef4347c67394 https://cdimage.debian.org/debian-cd/current-live/amd64/iso-hybrid/SHA256SUMS
+debian-13.8.0-amd64-netinst.iso 794820608 3770c7a54890f7574a68a8b402e553806a81d6bccfb379554caad3a9a857931e https://cdimage.debian.org/debian-cd/current/amd64/iso-cd/SHA256SUMS
+systemrescue-13.03-amd64.iso 1434386432 b71b98ba6b92145524cb1a72206b9888a59861ad6fb05d127faf618ca0136891 https://fastly-cdn.system-rescue.org/releases/13.03/systemrescue-13.03-amd64.iso.sha256
+archlinux-2026.12.01-x86_64.iso 1333084160 f8afaefe7db7f33017f6b510526f565867b4482977c68e8b2d3b6471f274f468 https://geo.mirror.pkgbuild.com/iso/2026.12.01/sha256sums.txt
+clonezilla-live-3.3.5-3-amd64.iso 523239424 92724d46b5b53b921665fdccaa2fdf5275c7b4f98cb4543331c3c851cbbb1885 https://clonezilla.org/downloads/stable/data/CHECKSUMS.TXT
+gparted-live-1.8.1-6-amd64.iso 720371712 d789c38779f0d6f7026c12f44c2c52a04f66e28a1aea7d51f3045ad1bbf28411 https://gparted.org/gparted-live/stable/CHECKSUMS.TXT
+AlmaLinux-9.9-x86_64-boot.iso 1596456960 b42da86274caabc56294ab9bc37d1bb8b2298fcf4304dca40c21d4cfb938f651 https://repo.almalinux.org/almalinux/9/isos/x86_64/CHECKSUM
+CentOS-Stream-9-20261130.0-x86_64-boot.iso 1607467008 a59d3e5f6c8ceb1fb077e7deb7b5daf1965d3981100ba47e9ab622a6bd36f8cc https://mirror.stream.centos.org/9-stream/BaseOS/x86_64/iso/CentOS-Stream-9-20261130.0-x86_64-boot.iso.SHA256SUM
+Fedora-Server-netinst-x86_64-44-1.7.iso 1228384256 ae20c06bea746913cadea7d80463e13f4bf55bee4df2918111c921c674b70283 https://dl.fedoraproject.org/pub/fedora/linux/releases/44/Server/x86_64/iso/Fedora-Server-44-1.7-x86_64-CHECKSUM
+proxmox-ve_9.3-1.iso 1808074752 cc4fc97b9ac3a5712ad5b665195753571923a18e11f5c2ebb113fdc29a50bd36 https://enterprise.proxmox.com/iso/SHA256SUMS
+mt86plus_9.00_x86_64.iso.zip 311796 55d378c0d7d2e1a99edb6a1ff4bd5c78c179801b1f7cfe5893786c397bc19702 https://memtest.org/download/v9.00/sha256sum.txt
+# memtest.iso is unpacked from mt86plus_9.00_x86_64.iso.zip:
+memtest.iso 6256640 b9aacd5a9bff97ebc9ef69856e0feac7c8fe10f3300d180c1a1684612acd4651 (from the zip above)
+# Windows (method M4). Hiren's: sha256 published on the download page.
+# Windows Server 2025 evaluation: Microsoft publishes no checksum; the value
+# below is of the file downloaded on 2026-12-03 (Evaluation Center link).
+HBCD_PE_x64.iso 3291686912 8c4c670c9c84d6c4b5a9c32e0aa5a55d8c23de851d259207d54679ea774c2498 https://www.hirensbootcd.org/download/
+WinServer2025-eval-26100.1742-x64-en-us.iso 6014152704 d0ef4502e350e3c6c53c15b1b3020d38a5ded011bf04998e950720ac8579b23d none(first-download)

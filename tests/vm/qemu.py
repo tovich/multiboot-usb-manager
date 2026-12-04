@@ -22,9 +22,13 @@ OVMF_VARS = "/usr/share/OVMF/OVMF_VARS_4M.fd"
 
 class VM:
     def __init__(self, disk: str, workdir: str, firmware: str = "uefi",
-                 usb: str = "xhci", memory: int = 2048, name: str = "vm"):
+                 usb: str = "xhci", memory: int = 2048, name: str = "vm",
+                 vga: str | None = None):
         self.disk, self.workdir, self.firmware, self.usb = disk, workdir, firmware, usb
         self.memory, self.name = memory, name
+        # Windows' basic display driver on "std" VGA gives garbled
+        # screendumps; "virtio" shows the real picture.
+        self.vga = vga or os.environ.get("MBUSB_VGA", "std")
         os.makedirs(workdir, exist_ok=True)
         self.serial = os.path.join(workdir, f"{name}.serial.log")
         self.monsock = os.path.join(workdir, f"{name}.mon")
@@ -34,8 +38,11 @@ class VM:
     def cmdline(self) -> list[str]:
         accel = "kvm" if os.path.exists("/dev/kvm") else "tcg"
         cmd = ["qemu-system-x86_64", "-machine", "q35", "-accel", accel,
+               # Real CPU features: Windows 11 24H2 / Server 2025 need
+               # POPCNT and SSE4.2, which the default "qemu64" model lacks.
+               "-cpu", os.environ.get("MBUSB_CPU", "host" if accel == "kvm" else "max"),
                "-m", str(self.memory), "-smp", "2",
-               "-display", "none", "-vga", "std", "-nic", "none",
+               "-display", "none", "-vga", self.vga, "-nic", "none",
                "-serial", f"file:{self.serial}",
                "-monitor", f"unix:{self.monsock},server,nowait"]
         if self.firmware == "uefi":

@@ -1,0 +1,59 @@
+#!/bin/sh
+# MultiBoot USB Manager — подготовка установщика Debian (метод M3r).
+#
+# Запускается ядром раньше штатного /init установщика (параметр
+# rdinit=/mbusb/init). GRUB положил в initramfs (через newc:):
+#   /mbusb/image.iso         — сам ISO (целиком в памяти)
+#   /mbusb/loop-modules.udeb — модуль loop из пула ЭТОГО ЖЕ ISO (версия ядра совпадает)
+# Скрипт подключает ISO через loop и монтирует его в /cdrom. cdrom-detect
+# установщика видит смонтированный /cdrom и считает носитель найденным
+# (cdrom-detect.postinst: "mount | grep -q 'on /cdrom' && ... exit 0").
+# Затем управление передаётся штатному /init без изменений.
+
+PATH=/sbin:/bin:/usr/sbin:/usr/bin
+export PATH
+
+say() { echo "MBUSB: $*" > /dev/console; }
+
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev 2>/dev/null
+
+ok=no
+if [ -f /mbusb/image.iso ] && [ -f /mbusb/loop-modules.udeb ]; then
+	mkdir -p /tmp/mbusb-udeb
+	# The initrd has no modules.dep yet (depmod runs later) and /lib is a
+	# symlink, so the module is unpacked aside and loaded by its path.
+	if (cd /tmp/mbusb-udeb && ar x /mbusb/loop-modules.udeb data.tar.xz \
+		&& unxz -c data.tar.xz | tar -x); then
+		for m in $(find /tmp/mbusb-udeb -name 'loop.ko*') \
+			 $(find /lib/modules/ -name 'isofs.ko*'); do
+			insmod "$m" 2>/dev/null
+		done
+		mkdir -p /cdrom
+		if mount -t iso9660 -o loop,ro /mbusb/image.iso /cdrom; then
+			ok=yes
+		else
+			say "the image could not be mounted as iso9660"
+		fi
+	else
+		say "loop-modules.udeb could not be unpacked"
+	fi
+	rm -rf /tmp/mbusb-udeb
+	rm -f /mbusb/loop-modules.udeb
+else
+	say "files from the boot menu are missing in the initramfs"
+fi
+
+if [ "$ok" = yes ]; then
+	say "installation media mounted on /cdrom ($(cat /cdrom/.disk/info 2>/dev/null))"
+else
+	say "the installer will ask for installation media; see docs/BOOT-METHODS.md"
+	sleep 5
+fi
+
+# Штатный /init монтирует /proc и /sys сам и завершается при ошибке (sh -e).
+umount /dev 2>/dev/null
+umount /sys
+umount /proc
+exec /init "$@"

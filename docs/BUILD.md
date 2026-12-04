@@ -11,18 +11,22 @@
 ```sh
 apt-get install build-essential bison flex gettext autoconf automake autopoint \
   libtool pkg-config python3 gawk libfreetype-dev fonts-dejavu-core python3-pil \
-  util-linux gdisk dosfstools exfatprogs ntfs-3g xorriso
-# для тестов в виртуальной машине:
-apt-get install qemu-system-x86 ovmf python3-pytest
+  util-linux gdisk dosfstools exfatprogs ntfs-3g xorriso \
+  perl gcc-mingw-w64-x86-64
+# для тестов в виртуальной машине (tesseract — для проверки экранов Windows):
+apt-get install qemu-system-x86 ovmf python3-pytest tesseract-ocr
 ```
 
 ## Шаги
 
 ```sh
 make grub       # build/build-grub.sh: GRUB 2.12 + mbusb.mod (x86_64-efi, i386-pc), ~3 мин на 4 ядрах
+make wimboot    # build/build-wimboot.sh: wimboot 2.9.0 и помощник WinPE mbusb-pe.exe → out/windows
 make payload    # build/build-payload.sh: содержимое флешки в out/payload
 make test-unit  # pytest для manager/
 make test-vm    # tests/vm/test_menu.py: загрузка в QEMU (OVMF и SeaBIOS)
+make fetch-isos # tests/fetch-isos.sh: тестовые ISO из tests/isos.lock в $ISO_DIR
+make test-iso   # tests/vm/test_iso.py: загрузка настоящих ISO (этап 3)
 ```
 
 Переменные: `OUT` — каталог результатов (по умолчанию `./out`),
@@ -42,11 +46,23 @@ make test-vm    # tests/vm/test_menu.py: загрузка в QEMU (OVMF и SeaBI
 4. `./autogen.sh`, затем две сборки вне дерева исходников:
    `--with-platform=efi --target=x86_64` и `--with-platform=pc --target=i386`.
 
+## Что делает build-wimboot.sh
+
+1. Скачивает исходники wimboot 2.9.0 (проект iPXE, GPL-2.0+) и проверяет
+   SHA256 из `third_party/sources.lock`.
+2. Собирает `wimboot.x86_64` (один файл для BIOS и UEFI x64) без подписи
+   для Secure Boot.
+3. Собирает `boot/windows/mbusb-pe.c` кросс-компилятором MinGW в
+   `mbusb-pe.exe` (консольное приложение Win32, импортирует только
+   KERNEL32, USER32, msvcrt и VirtDisk из состава WinPE).
+
+Обе сборки воспроизводимы: при повторе SHA256 результатов совпадают.
+
 ## Что делает build-payload.sh
 
 | Результат | Содержимое |
 |---|---|
-| `out/payload/esp/` | дерево раздела MBUSB-EFI: `EFI/BOOT/BOOTX64.EFI`, `boot/grub/{grub.cfg,lib,profiles,themes,fonts,x86_64-efi,i386-pc,grubenv}`, `multiboot/{VERSION,manifest.sha256}` |
+| `out/payload/esp/` | дерево раздела MBUSB-EFI: `EFI/BOOT/BOOTX64.EFI`, `boot/grub/{grub.cfg,lib,profiles,themes,fonts,x86_64-efi,i386-pc,grubenv}`, `multiboot/{VERSION,manifest.sha256}`, `multiboot/linux/` (помощник M3 `mbusb-init`, статический, и `debian-installer-init`), `multiboot/windows/` (`wimboot`, `mbusb-pe.exe`, `winpeshl.ini`, `mbusb.ini.in`) |
 | `out/payload/bios/boot.img` | загрузочный код MBR из GRUB i386-pc |
 | `out/payload/bios/core-mbr.img` | core.img, префикс `(,msdos2)/boot/grub` |
 | `out/payload/bios/core-gpt.img` | core.img, префикс `(,gpt2)/boot/grub` |

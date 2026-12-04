@@ -68,6 +68,7 @@ struct mbusb_image_cfg
   char *category;
   char *profile;
   char *params;
+  char *method;
   char *sha256;
   int priority;			/* -1 = not set */
   int hidden;
@@ -101,6 +102,18 @@ grub_err_t mbusb_cmd_menu_impl (int argc, char **args, struct mbusb_buf *out);
 
 /* ---- system information (sysinfo.c) ---- */
 grub_err_t mbusb_cmd_sysinfo_impl (int argc, char **args);
+
+/* ---- physical location of a file (extents.c) ---- */
+void mbusb_extents_set_output (struct mbusb_buf *b);
+grub_err_t mbusb_cmd_extents_impl (int argc, char **args);
+
+/* ---- kernel/initrd argument hooks (hook.c) ---- */
+grub_err_t mbusb_cmd_hook_impl (int argc, char **args);
+void mbusb_hook_init (void);
+void mbusb_hook_fini (void);
+
+/* ---- EFI loader with a virtual file system (efivfs.c, UEFI only) ---- */
+grub_err_t mbusb_cmd_efivfs_boot_impl (int argc, char **args);
 
 /* ---- option parsing helper: "--name=value" ---- */
 const char *mbusb_opt (int argc, char **args, const char *name);

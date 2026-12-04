@@ -1,0 +1,3 @@
+uuid=${mbusb_data_uuid}
+fs=${mbusb_data_fs}
+iso=${mbusb_img}

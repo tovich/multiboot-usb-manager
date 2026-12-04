@@ -6,7 +6,7 @@
  *                                  $mbusb_settings_status = ok|bak|missing|bad_crc|syntax|too_big
  *   mbusb_images FILE              images.ini -> memory; $mbusb_images_status (same values)
  *   mbusb_image_get PATH KEY VAR   VAR = images.ini value (profile, params, sha256, title,
- *                                  category, priority) or "" when absent
+ *                                  category, priority, method) or "" when absent
  *   mbusb_scan  --root=DEV ...     see scan.c
  *   mbusb_menu  --out=menu|search ...   see scan.c; result in (proc)/mbusb_<out>.cfg
  *   mbusb_sysinfo --disk=hdN ...   see sysinfo.c
@@ -40,7 +40,7 @@ GRUB_MOD_LICENSE ("GPLv3+");
 
 /* ---- generated files in (proc) ---- */
 
-enum { SLOT_MENU, SLOT_SEARCH, SLOT_THEME, SLOT_INFO, SLOT_COUNT };
+enum { SLOT_MENU, SLOT_SEARCH, SLOT_THEME, SLOT_INFO, SLOT_MAP, SLOT_PE, SLOT_COUNT };
 static struct mbusb_buf slots[SLOT_COUNT];
 
 static char *
@@ -61,12 +61,16 @@ static char *get_menu (grub_size_t *sz) { return slot_contents (SLOT_MENU, sz); 
 static char *get_search (grub_size_t *sz) { return slot_contents (SLOT_SEARCH, sz); }
 static char *get_theme (grub_size_t *sz) { return slot_contents (SLOT_THEME, sz); }
 static char *get_info (grub_size_t *sz) { return slot_contents (SLOT_INFO, sz); }
+static char *get_map (grub_size_t *sz) { return slot_contents (SLOT_MAP, sz); }
+static char *get_pe (grub_size_t *sz) { return slot_contents (SLOT_PE, sz); }
 
 static struct grub_procfs_entry proc_entries[SLOT_COUNT] = {
   {.name = "mbusb_menu.cfg", .get_contents = get_menu},
   {.name = "mbusb_search.cfg", .get_contents = get_search},
   {.name = "mbusb_theme.txt", .get_contents = get_theme},
   {.name = "mbusb_info.txt", .get_contents = get_info},
+  {.name = "mbusb_map.conf", .get_contents = get_map},
+  {.name = "mbusb_pe.ini", .get_contents = get_pe},
 };
 
 static int
@@ -82,6 +86,8 @@ slot_by_name (const char *name)
     return SLOT_THEME;
   if (grub_strcmp (name, "info") == 0)
     return SLOT_INFO;
+  if (grub_strcmp (name, "pe") == 0)
+    return SLOT_PE;
   return -1;
 }
 
@@ -196,6 +202,8 @@ cmd_image_get (grub_command_t cmd __attribute__ ((unused)), int argc,
 	v = img->profile;
       else if (grub_strcmp (args[1], "params") == 0)
 	v = img->params;
+      else if (grub_strcmp (args[1], "method") == 0)
+	v = img->method;
       else if (grub_strcmp (args[1], "sha256") == 0)
 	v = img->sha256;
       else if (grub_strcmp (args[1], "priority") == 0 && img->priority >= 0)
@@ -258,9 +266,9 @@ cmd_template (grub_command_t cmd __attribute__ ((unused)), int argc,
   for (i = 0; i < argc; i++)
     if (args[i][0] != '-')
       src = args[i];
-  if (!src || (slot != SLOT_THEME && slot != SLOT_INFO))
+  if (!src || (slot != SLOT_THEME && slot != SLOT_INFO && slot != SLOT_PE))
     return grub_error (GRUB_ERR_BAD_ARGUMENT,
-		       "usage: mbusb_template SRC --out=theme|info");
+		       "usage: mbusb_template SRC --out=theme|info|pe");
 
   f = grub_file_open (src, GRUB_FILE_TYPE_THEME | GRUB_FILE_TYPE_NO_DECOMPRESS);
   if (!f)
@@ -368,8 +376,29 @@ cmd_sortwords (grub_command_t cmd __attribute__ ((unused)), int argc,
   return err;
 }
 
+static grub_err_t
+cmd_extents (grub_command_t cmd __attribute__ ((unused)), int argc, char **args)
+{
+  return mbusb_cmd_extents_impl (argc, args);
+}
+
+static grub_err_t
+cmd_hook (grub_command_t cmd __attribute__ ((unused)), int argc, char **args)
+{
+  return mbusb_cmd_hook_impl (argc, args);
+}
+
+#ifdef GRUB_MACHINE_EFI
+static grub_err_t
+cmd_efivfs_boot (grub_command_t cmd __attribute__ ((unused)), int argc, char **args)
+{
+  return mbusb_cmd_efivfs_boot_impl (argc, args);
+}
+static grub_command_t c_efivfs;
+#endif
+
 static grub_command_t c_settings, c_images, c_image_get, c_scan, c_menu,
-  c_sysinfo, c_template, c_sortwords;
+  c_sysinfo, c_template, c_sortwords, c_extents, c_hook;
 
 GRUB_MOD_INIT (mbusb)
 {
@@ -377,7 +406,20 @@ GRUB_MOD_INIT (mbusb)
 
   for (i = 0; i < SLOT_COUNT; i++)
     grub_procfs_register (proc_entries[i].name, &proc_entries[i]);
+  mbusb_extents_set_output (&slots[SLOT_MAP]);
 
+  c_hook = grub_register_command ("mbusb_hook", cmd_hook,
+				  "[--linux=PARAMS] [--initrd=FILES] | --off",
+				  "Append to linux/initrd arguments of a foreign menu");
+  mbusb_hook_init ();
+#ifdef GRUB_MACHINE_EFI
+  c_efivfs = grub_register_command ("mbusb_efivfs_boot", cmd_efivfs_boot,
+				    "[--options=TEXT] LOADER NAME:PATH...",
+				    "Start an EFI loader with a virtual file system");
+#endif
+  c_extents = grub_register_command ("mbusb_extents", cmd_extents,
+				     "DEVICE PATH",
+				     "Physical location of a file -> (proc)/mbusb_map.conf");
   c_settings = grub_register_command ("mbusb_settings", cmd_settings, "FILE",
 				      "Load MultiBoot USB settings.ini");
   c_images = grub_register_command ("mbusb_images", cmd_images, "FILE",
@@ -397,7 +439,7 @@ GRUB_MOD_INIT (mbusb)
   c_sortwords = grub_register_command ("mbusb_sortwords", cmd_sortwords,
 				       "VAR WORD...", "Sort words into VAR");
   c_template = grub_register_command ("mbusb_template", cmd_template,
-				      "SRC --out=theme|info",
+				      "SRC --out=theme|info|pe",
 				      "Expand ${var} in a template");
 }
 
@@ -413,6 +455,12 @@ GRUB_MOD_FINI (mbusb)
   grub_unregister_command (c_sysinfo);
   grub_unregister_command (c_template);
   grub_unregister_command (c_sortwords);
+  grub_unregister_command (c_extents);
+  grub_unregister_command (c_hook);
+  mbusb_hook_fini ();
+#ifdef GRUB_MACHINE_EFI
+  grub_unregister_command (c_efivfs);
+#endif
   for (i = 0; i < SLOT_COUNT; i++)
     {
       grub_procfs_unregister (&proc_entries[i]);

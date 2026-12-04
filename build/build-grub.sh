@@ -40,7 +40,7 @@ module = {
   common = mbusb/images.c;
   common = mbusb/category.c;
   common = mbusb/scan.c;
-  common = mbusb/sysinfo.c;
+  common = mbusb/sysinfo.c; common = mbusb/extents.c; common = mbusb/hook.c; efi = mbusb/efivfs.c;
   enable = x86_64_efi;
   enable = i386_pc;
 };
