@@ -238,19 +238,26 @@ def build_disk(path: str, iso: str, folder: str, fs: str, extra: str = "",
     return rel
 
 
-def run(case, fw: str, fs: str, fragment: bool = False, space: bool = False) -> dict:
+def run(case, fw: str, fs: str, fragment: bool = False, space: bool = False,
+        prebuilt: tuple[str, str] | None = None, tag: str | None = None) -> dict:
+    """Boot CASE. PREBUILT = (disk image, path of the ISO on it): use a disk
+    made elsewhere (by the GUI, by the Windows tool) instead of building one;
+    it is not deleted afterwards."""
     name, isofile, folder, ok_marks, bad_marks, timeout = case
-    tag = f"{name}-{fw}-{fs}" + ("-frag" if fragment else "") + ("-space" if space else "")
+    tag = tag or (f"{name}-{fw}-{fs}" + ("-frag" if fragment else "") + ("-space" if space else ""))
     work = os.path.join(OUT, "iso-runs", tag)
     os.makedirs(work, exist_ok=True)
-    disk = os.path.join(work, "disk.img")
+    disk = prebuilt[0] if prebuilt else os.path.join(work, "disk.img")
     print(f"== {tag}")
     res = {"name": tag, "passed": False, "detail": ""}
     t0 = time.time()
     try:
-        rel = build_disk(disk, os.path.join(ISO_DIR, isofile), folder, fs,
-                         EXTRA.get(name, ""), fragment, space,
-                         None if name in NO_CONSOLE else "console=ttyS0,115200")
+        if prebuilt:
+            rel = prebuilt[1]
+        else:
+            rel = build_disk(disk, os.path.join(ISO_DIR, isofile), folder, fs,
+                             EXTRA.get(name, ""), fragment, space,
+                             None if name in NO_CONSOLE else "console=ttyS0,115200")
         vm = VM(disk, work, fw, "xhci", memory=MEMORY.get(name, 3072), name="vm",
                  vga="virtio" if name in SCREEN else None)
         with vm:
@@ -343,7 +350,7 @@ def run(case, fw: str, fs: str, fragment: bool = False, space: bool = False) -> 
     except Exception as e:  # noqa: BLE001
         res["detail"] = f"{e}\n{traceback.format_exc()}"
     res["seconds"] = int(time.time() - t0)
-    for f in (disk,):
+    for f in () if prebuilt else (disk,):
         if os.path.exists(f):
             os.remove(f)
     print(f"   {'PASS' if res['passed'] else 'FAIL'} ({res['seconds']} s)")

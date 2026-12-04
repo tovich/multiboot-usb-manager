@@ -1,8 +1,9 @@
 """Linux backend: prepare a disk image or a real USB drive.
 
 Used for building test images for QEMU and as a Linux command-line tool.
-Needs root (losetup, mkfs, mount) and: util-linux (sfdisk, losetup), gdisk
-(sgdisk), exfatprogs, ntfs-3g (mkfs.ntfs), dosfstools.
+Needs root (losetup, mkfs, mount) and: util-linux (losetup, partprobe),
+exfatprogs, ntfs-3g (mkfs.ntfs). The partition table, the ESP and the boot
+code are written by core.drive, like on Windows.
 """
 
 from __future__ import annotations
@@ -14,7 +15,8 @@ import subprocess
 import tempfile
 import time
 
-from ...core import bootcode, layout as L
+from ...core import drive, layout as L
+from ...core import payload as payload_mod
 
 
 class DiskError(RuntimeError):
@@ -65,24 +67,8 @@ def check_device_safe(dev: str) -> dict:
 
 
 # ---------------------------------------------------------------- steps
-
-def _partition(target: str, lay: L.Layout) -> None:
-    if lay.scheme == "mbr":
-        lines = ["label: dos", "unit: sectors", ""]
-        for p in sorted(lay.partitions, key=lambda p: p.number):
-            boot = ", bootable" if p.active else ""
-            lines.append(f"start={p.start}, size={p.size}, type={p.mbr_type:x}{boot}")
-        run("sfdisk", "--no-reread", "--no-tell-kernel", "-q", "--wipe", "always",
-            target, input="\n".join(lines) + "\n")
-        return
-    run("sgdisk", "--zap-all", target)
-    args = ["sgdisk"]
-    names = {"data": L.DATA_LABEL, "esp": L.ESP_LABEL, "biosboot": "BIOSBOOT"}
-    for p in sorted(lay.partitions, key=lambda p: p.number):
-        args += ["-n", f"{p.number}:{p.start}:{p.end}", "-t", f"{p.number}:{p.gpt_type}",
-                 "-c", f"{p.number}:{names[p.name]}"]
-    run(*args, target)
-
+# Partition table, ESP and boot code come from core.drive (the same plan the
+# Windows tool writes); only the exFAT/NTFS data file system is made by mkfs.
 
 @contextlib.contextmanager
 def _loop(image: str):
@@ -142,16 +128,10 @@ def copy_tree(src: str, dst: str) -> None:
             shutil.copyfile(os.path.join(root, f), os.path.join(tdir, f))
 
 
-def _write_bootcode(disk: str, lay: L.Layout, payload: str) -> None:
-    with open(os.path.join(payload, "bios", "boot.img"), "rb") as f:
-        boot_img = f.read()
-    core_name = "core-mbr.img" if lay.scheme == "mbr" else "core-gpt.img"
-    with open(os.path.join(payload, "bios", core_name), "rb") as f:
-        core_img = f.read()
-    fd = os.open(disk, os.O_RDWR)
+def _write_plan(target: str, writes) -> None:
+    fd = os.open(target, os.O_RDWR)
     try:
-        sector0 = os.pread(fd, L.SECTOR, 0)
-        for off, data in bootcode.build(lay, boot_img, core_img, sector0):
+        for off, data in writes:
             if os.pwrite(fd, data, off) != len(data):
                 raise DiskError("short write")
         os.fsync(fd)
@@ -159,9 +139,20 @@ def _write_bootcode(disk: str, lay: L.Layout, payload: str) -> None:
         os.close(fd)
 
 
+def write_data_files(mountpoint: str, pl: payload_mod.Payload) -> None:
+    for d in pl.data_dirs:
+        os.makedirs(os.path.join(mountpoint, d), exist_ok=True)
+    for rel, data in pl.data.items():
+        t = os.path.join(mountpoint, rel)
+        os.makedirs(os.path.dirname(t), exist_ok=True)
+        with open(t, "wb") as f:
+            f.write(data)
+
+
 def prepare(target: str, lay: L.Layout, payload: str, extra: list[tuple[str, str]] = ()) -> None:
     """Partition, format and populate TARGET (whole-disk device or image)."""
-    _partition(target, lay)
+    pl = payload_mod.load(payload)
+    _write_plan(target, drive.prepare_writes(lay, pl))
     is_image = os.path.isfile(target)
     cm = _loop(target) if is_image else contextlib.nullcontext(target)
     with cm as disk:
@@ -169,16 +160,38 @@ def prepare(target: str, lay: L.Layout, payload: str, extra: list[tuple[str, str
             run("partprobe", disk)
             run("udevadm", "settle")
         data_dev = _part_dev(disk, lay.data.number)
-        esp_dev = _part_dev(disk, lay.esp.number)
-        _mkfs(data_dev, lay.data_fs, L.DATA_LABEL)
-        _mkfs(esp_dev, "fat32", L.ESP_LABEL)
-        with mounted(esp_dev, "vfat") as m:
-            copy_tree(os.path.join(payload, "esp"), m)
-        with mounted(data_dev, lay.data_fs) as m:
-            copy_tree(os.path.join(payload, "data"), m)
+        if lay.data_fs != "fat32":
+            _mkfs(data_dev, lay.data_fs, L.DATA_LABEL)
+        with mounted(data_dev, "vfat" if lay.data_fs == "fat32" else lay.data_fs) as m:
+            write_data_files(m, pl)
             for src, dest in extra:
                 place(m, src, dest)
-        _write_bootcode(disk, lay, payload)
+
+
+def update(target: str, payload: str) -> drive.DriveState:
+    """Replace the boot files (ESP, boot code); MBUSB is not touched."""
+    pl = payload_mod.load(payload)
+    size = _size(target)
+    fd = os.open(target, os.O_RDONLY)
+    try:
+        def read(off, n):
+            return os.pread(fd, n, off)
+        state = drive.inspect(read, size)
+        writes = list(drive.update_writes(state, pl, read))
+    finally:
+        os.close(fd)
+    _write_plan(target, writes)
+    return state
+
+
+def _size(target: str) -> int:
+    if os.path.isfile(target):
+        return os.path.getsize(target)
+    fd = os.open(target, os.O_RDONLY)
+    try:
+        return os.lseek(fd, 0, os.SEEK_END)
+    finally:
+        os.close(fd)
 
 
 def place(mountpoint: str, src: str, dest: str) -> None:

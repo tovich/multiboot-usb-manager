@@ -11,8 +11,14 @@
 | 1. Архитектура | готово — [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
 | 2. Загрузочная система и меню | готово, проверено в QEMU — [docs/TESTING.md](docs/TESTING.md) |
 | 3. Загрузка ISO (профили ОС) | готово, проверено в QEMU на 15 образах (Linux, установщики EL/Debian/Proxmox, WinPE, Windows Server 2025) — [docs/COMPAT-MATRIX.md](docs/COMPAT-MATRIX.md); реальное железо не проверено |
-| 4. Утилита для Windows | не начат (есть Python-ядро и CLI для Linux) |
+| 4. Утилита для Windows | готово: `MultiBootUSB.exe` и `mbusb-cli.exe`, проверено на Windows Server 2022 (VHD) и загрузкой подготовленных дисков в QEMU — [docs/USER-GUIDE.md](docs/USER-GUIDE.md) |
 | 5. Полное тестирование | не начат |
+
+## Быстрый старт (Windows)
+
+Скачайте `MultiBootUSB-<версия>-win64.zip` (артефакт сборки GitHub Actions),
+распакуйте его и запустите `MultiBootUSB.exe`. Подробнее — в
+[инструкции](docs/USER-GUIDE.md).
 
 ## Быстрый старт (Linux, root)
 
@@ -35,7 +41,10 @@ boot/windows/             помощник WinPE mbusb-pe.exe (подключе�
 boot/theme/               тема gfxmenu (шаблон) и генератор картинок
 boot/data/                начальное содержимое раздела MBUSB
 build/                    сборка GRUB и содержимого флешки
-manager/                  Python: разметка, загрузочный код BIOS, INI, CLI (утилита Windows — этап 4)
+manager/                  Python: ядро (разметка, FAT32, план записи, защита дисков), GUI PySide6, CLI
+build/windows/            сборка EXE (PyInstaller), значок
+tests/windows/            проверка на Windows (VHD)
+.github/workflows/        сборка payload и EXE, тесты на Windows
 tests/vm/                 автотесты в QEMU (OVMF, SeaBIOS)
 third_party/              закреплённые исходники (URL + SHA256)
 ```

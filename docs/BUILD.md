@@ -96,3 +96,37 @@ python3 -m mbusb_manager.cli device prepare /dev/sdX --payload ../out/payload \
 та же логика, что у `grub-bios-setup` для встроенного core.img, для
 фиксированной разметки (см. комментарий в файле). Это сделано, чтобы
 утилита для Windows могла записать его простыми записями секторов.
+
+## Программа для Windows (этап 4)
+
+EXE собирается на Windows (PyInstaller не делает кросс-сборку). Это делает
+GitHub Actions (`.github/workflows/build.yml`) при каждом push:
+
+1. **payload** (Ubuntu 24.04): `make grub wimboot payload`, модульные тесты,
+   `payload.zip`.
+2. **windows** (Windows Server 2022, Python 3.12, PySide6 6.12.1,
+   PyInstaller 6.22.3):
+   * модульные тесты на Windows;
+   * значок `build/windows/make-icon.py`;
+   * `build/windows/build-exe.ps1`: проверяет payload.zip по manifest,
+     собирает `MultiBootUSB.exe` (окно) и `mbusb-cli.exe` (командная строка),
+     оба `--onefile --uac-admin`, payload.zip внутри EXE;
+   * `tests/windows/test-vhd.ps1`: проверка на VHD (см. TESTING.md);
+   * артефакт `MultiBootUSB-windows`: `MultiBootUSB-<версия>-win64.zip` с
+     обоими EXE, `LICENSE.txt`, `Инструкция.md` и `SHA256SUMS.txt`.
+
+Вручную на Windows (Python 3.12, `pip install PySide6==6.12.1 pyinstaller==6.22.3 pillow`):
+
+```powershell
+python build/windows/make-icon.py build-win
+./build/windows/build-exe.ps1 -Payload path\to\payload.zip -Work build-win
+```
+
+`payload.zip` делается на Linux после `make payload`:
+
+```sh
+cd manager && python3 -c "from mbusb_manager.core import payload as P; P.make_zip('../out/payload', '../out/payload.zip')"
+```
+
+Запуск из исходников (Windows или Linux, от администратора/root):
+`MBUSB_PAYLOAD=out/payload python -m mbusb_manager.gui.app` в каталоге `manager`.
