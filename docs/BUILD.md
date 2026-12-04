@@ -12,15 +12,16 @@
 apt-get install build-essential bison flex gettext autoconf automake autopoint \
   libtool pkg-config python3 gawk libfreetype-dev fonts-dejavu-core python3-pil \
   util-linux gdisk dosfstools exfatprogs ntfs-3g xorriso \
-  perl gcc-mingw-w64-x86-64
-# для тестов в виртуальной машине (tesseract — для проверки экранов Windows):
-apt-get install qemu-system-x86 ovmf python3-pytest tesseract-ocr
+  perl gcc-mingw-w64-x86-64 autoconf-archive sbsigntool openssl
+# для тестов в виртуальной машине (tesseract — для проверки экранов Windows,
+# virt-firmware — ключи MOK для тестов Secure Boot):
+apt-get install qemu-system-x86 ovmf python3-pytest tesseract-ocr python3-virt-firmware
 ```
 
 ## Шаги
 
 ```sh
-make grub       # build/build-grub.sh: GRUB 2.12 + mbusb.mod (x86_64-efi, i386-pc), ~3 мин на 4 ядрах
+make grub       # build/build-grub.sh: GRUB 2.14 + патчи + mbusb.mod (x86_64-efi, i386-pc), ~3 мин на 4 ядрах
 make wimboot    # build/build-wimboot.sh: wimboot 2.9.0 и помощник WinPE mbusb-pe.exe → out/windows
 make payload    # build/build-payload.sh: содержимое флешки в out/payload
 make test-unit  # pytest для manager/
@@ -35,23 +36,35 @@ make test-iso   # tests/vm/test_iso.py: загрузка настоящих ISO 
 
 ## Что делает build-grub.sh
 
-1. Скачивает `grub-2.12.tar.xz` и проверяет SHA256
-   (`f3c97391…0faa`, подпись разработчика GRUB Daniel Kiper тоже проверена
-   вручную: ключ `BE5C2320 9ACDDACE B20DB0A2 8C8189F1 988C2166`).
-2. Создаёт отсутствующий в архиве 2.12 файл `grub-core/extra_deps.lst`
-   (известная ошибка выпуска 2.12, исправлена в upstream после релиза).
+1. Скачивает `grub-2.14.tar.xz` и проверяет SHA256 из
+   `third_party/sources.lock` (`bc8d3c73…6d43`). GRUB 2.14 нужен для
+   Secure Boot: shim 16.1 требует поколение SBAT `grub,5`.
+2. Накладывает патчи `boot/grub-patches/*.patch` (назначение каждого описано
+   в его заголовке и в `docs/SECURE-BOOT.md`):
+   `0001` — шрифты из встроенного memdisk при Secure Boot,
+   `0002` — файловые системы UDF и NTFS при Secure Boot.
 3. Копирует `boot/grub-module/mbusb` в `grub-core/mbusb` и добавляет одну запись
-   `module = { name = mbusb; … }` в `grub-core/Makefile.core.def`. Сам GRUB не
-   патчится.
+   `module = { name = mbusb; … }` в `grub-core/Makefile.core.def`.
 4. `./autogen.sh`, затем две сборки вне дерева исходников:
    `--with-platform=efi --target=x86_64` и `--with-platform=pc --target=i386`.
+
+## Подпись для Secure Boot
+
+`build-payload.sh` собирает `grubx64.efi` со всеми модулями и шрифтами внутри
+и подписывает его и `wimboot` ключом проекта (`sbsign`, затем `sbverify`).
+Путь к закрытому ключу (PEM) — переменная `MBUSB_SB_KEY`, по умолчанию
+`/root/mbusb-build/keys/mbusb-sb.key`. Ключ должен соответствовать
+сертификату `boot/secureboot/mbusb-sb.cer`, иначе сборка останавливается.
+В GitHub Actions ключ берётся из секрета репозитория `MBUSB_SB_KEY`.
+`MBUSB_SB_KEY=none` — неподписанная сборка только для отладки.
+Подробности — `docs/SECURE-BOOT.md`.
 
 ## Что делает build-wimboot.sh
 
 1. Скачивает исходники wimboot 2.9.0 (проект iPXE, GPL-2.0+) и проверяет
    SHA256 из `third_party/sources.lock`.
-2. Собирает `wimboot.x86_64` (один файл для BIOS и UEFI x64) без подписи
-   для Secure Boot.
+2. Собирает `wimboot.x86_64` (один файл для BIOS и UEFI x64). Подписывает
+   его для Secure Boot `build-payload.sh`.
 3. Собирает `boot/windows/mbusb-pe.c` кросс-компилятором MinGW в
    `mbusb-pe.exe` (консольное приложение Win32, импортирует только
    KERNEL32, USER32, msvcrt и VirtDisk из состава WinPE).

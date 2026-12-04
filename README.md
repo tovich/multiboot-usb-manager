@@ -23,7 +23,7 @@
 ## Быстрый старт (Linux, root)
 
 ```sh
-make payload                      # GRUB 2.12 + модуль mbusb, wimboot, помощники → out/payload
+make payload                      # GRUB 2.14 + модуль mbusb, wimboot, помощники → out/payload
 cd manager
 python3 -m mbusb_manager.cli device prepare /dev/sdX --payload ../out/payload --confirm sdX
 ```

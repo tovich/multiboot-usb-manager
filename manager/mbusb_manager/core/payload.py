@@ -120,8 +120,12 @@ def load(path: str) -> Payload:
     if not v:
         raise PayloadError("payload has no esp/multiboot/VERSION")
     p.version = v.decode().strip()
-    if "EFI/BOOT/BOOTX64.EFI" not in p.esp:
-        raise PayloadError("payload has no EFI/BOOT/BOOTX64.EFI")
+    # UEFI: shim (BOOTX64.EFI) starts our signed GRUB (grubx64.efi);
+    # MokManager (mmx64.efi) and the key to enroll belong to the same chain.
+    for need in ("EFI/BOOT/BOOTX64.EFI", "EFI/BOOT/grubx64.efi", "EFI/BOOT/mmx64.efi",
+                 "ENROLL_THIS_KEY_IN_MOKMANAGER.cer"):
+        if need not in p.esp:
+            raise PayloadError(f"payload has no esp/{need}")
     return p
 
 

@@ -173,7 +173,8 @@ UEFI» с причиной от GRUB и ждёт Enter; затем снова о
 
 Ограничения M4:
 
-* Secure Boot не поддерживается (wimboot не подписан).
+* Secure Boot: wimboot подписан ключом проекта и запускается через shim;
+  загрузчик Windows из ISO подписан Microsoft (`docs/SECURE-BOOT.md`).
 * Только x86_64.
 * Нужно ОЗУ не меньше размера `boot.wim` + 1 ГиБ.
 

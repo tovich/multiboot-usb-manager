@@ -1,6 +1,7 @@
 # MultiBoot USB Manager — top-level build. See docs/BUILD.md.
 OUT ?= $(CURDIR)/out
 export OUT
+export MBUSB_SB_KEY
 
 .PHONY: all fetch grub wimboot payload image test-unit test-vm test-vm-quick test-iso fetch-isos clean
 

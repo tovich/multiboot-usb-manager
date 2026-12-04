@@ -50,7 +50,7 @@ module = {
   common = mbusb/images.c;
   common = mbusb/category.c;
   common = mbusb/scan.c;
-  common = mbusb/sysinfo.c; common = mbusb/extents.c; common = mbusb/hook.c; efi = mbusb/efivfs.c;
+  common = mbusb/sysinfo.c; common = mbusb/extents.c; common = mbusb/hook.c; efi = mbusb/efivfs.c; efi = mbusb/secureboot.c;
   enable = x86_64_efi;
   enable = i386_pc;
 };
@@ -69,7 +69,11 @@ build() { # $1 = dir, rest = configure args
 }
 
 build build-efi --with-platform=efi --target=x86_64 --enable-grub-mkfont
-build build-pc --with-platform=pc --target=i386 --disable-grub-mkfont
+# i386-pc: GRUB 2.14 links with "--image-base" when ld supports it; with
+# "-N" that puts the ELF headers at 0x9000 and kernel.img starts at 0x9074,
+# which grub-mkimage rejects ("is miscompiled"). Keep "-Ttext" as in 2.12.
+build build-pc --with-platform=pc --target=i386 --disable-grub-mkfont \
+	ax_cv_check_ldflags___Wl___image_base_0x400000=no
 
 mkdir -p "$OUT/grub/x86_64-efi" "$OUT/grub/i386-pc" "$OUT/grub/tools"
 cp "$WORK"/build-efi/grub-core/*.mod "$WORK"/build-efi/grub-core/*.lst \

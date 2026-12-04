@@ -50,7 +50,9 @@ def fake_payload() -> P.Payload:
     boot[510:512] = b"\x55\xaa"
     core = bytearray(512 * 3)
     struct.pack_into("<QHH", core, 512 - 12, 2, 2, 0x820)
-    esp = {"EFI/BOOT/BOOTX64.EFI": b"MZ" + b"x" * 5000, "boot/grub/grub.cfg": b"menuentry x {}\n",
+    esp = {"EFI/BOOT/BOOTX64.EFI": b"MZ" + b"x" * 5000, "EFI/BOOT/grubx64.efi": b"MZ" + b"g" * 4000,
+           "EFI/BOOT/mmx64.efi": b"MZ" + b"m" * 3000, "ENROLL_THIS_KEY_IN_MOKMANAGER.cer": b"0" * 900,
+           "boot/grub/grub.cfg": b"menuentry x {}\n",
            "multiboot/VERSION": b"9.9.9\n", P.GRUBENV: P.empty_grubenv()}
     import hashlib
     man = "".join(f"{hashlib.sha256(v).hexdigest()}  esp/{k}\n" for k, v in esp.items()
@@ -167,11 +169,39 @@ def test_payload_dir_and_zip(tmp_path):
         P.load(str(src))
 
 
+def test_payload_without_secure_boot_chain_refused(tmp_path):
+    """A payload whose ESP lacks grubx64.efi (shim would have nothing to
+    start) is not accepted."""
+    import hashlib
+    pl = fake_payload()
+    src = tmp_path / "p"
+    for part, files in (("esp", pl.esp), ("bios", pl.bios), ("data", pl.data)):
+        for k, v in files.items():
+            if k == "EFI/BOOT/grubx64.efi" or k == "multiboot/manifest.sha256":
+                continue
+            f = src / part / k
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_bytes(v)
+    man = "".join(f"{hashlib.sha256(f.read_bytes()).hexdigest()}  {f.relative_to(src).as_posix()}\n"
+                  for f in sorted(src.rglob("*")) if f.is_file() and f.name != "grubenv")
+    (src / "manifest.sha256").write_text(man)
+    (src / "esp/multiboot/manifest.sha256").write_text(man)
+    with pytest.raises(P.PayloadError, match="grubx64.efi"):
+        P.load(str(src))
+
+
 @pytest.mark.skipif(not os.path.isdir(os.environ.get("OUT", os.path.join(ROOT, "out")) + "/payload"),
                     reason="payload not built")
 def test_real_payload_loads():
     pl = P.load(os.path.join(os.environ.get("OUT", os.path.join(ROOT, "out")), "payload"))
     assert pl.version and "EFI/BOOT/BOOTX64.EFI" in pl.esp
+    # Secure Boot chain: shim (Microsoft-signed) -> grubx64.efi signed with
+    # the project key, whose certificate is the one users enroll.
+    assert pl.esp["EFI/BOOT/BOOTX64.EFI"] == open(
+        os.path.join(ROOT, "third_party", "shim", "shimx64.efi"), "rb").read()
+    assert pl.esp["ENROLL_THIS_KEY_IN_MOKMANAGER.cer"] == open(
+        os.path.join(ROOT, "boot", "secureboot", "mbusb-sb.cer"), "rb").read()
+    assert b".sbat" in pl.esp["EFI/BOOT/grubx64.efi"][:4096]
 
 
 # ------------------------------------------------------------------ drive plan

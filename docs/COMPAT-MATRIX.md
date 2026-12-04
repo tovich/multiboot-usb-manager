@@ -78,9 +78,50 @@ dm-устройство из N фрагментов.
   бы часы.
 * **Клиентские Windows 10/11** — образов нет в тестовом наборе. Механизм тот
   же, что у Windows Server 2025, но поддержка не заявляется, пока нет теста.
-* **Secure Boot** — не поддерживается: GRUB, модуль и wimboot не подписаны.
+* **Secure Boot** — поддерживается с версии 0.2.0, результаты прогона с
+  включённым Secure Boot — в разделе «Secure Boot» ниже и в `docs/SECURE-BOOT.md`.
 * **ESXi, Rocky Linux** — профили не проверены, поддержка не заявляется.
 * **FAT32 как ФС раздела с образами** для методов M3 — пока не поддерживается
   (сообщение). M2/M1+/M4/M7 на FAT32 в этом этапе отдельно не прогонялись.
 * Разметка GPT и контроллер EHCI в этом этапе не прогонялись с ISO
   (загрузочная часть с ними проверена на этапе 2).
+
+## Secure Boot (версия 0.2.0)
+
+Проверено в QEMU 10 (TCG): OVMF `OVMF_CODE_4M.secboot.fd`, переменные
+`OVMF_VARS_4M.ms.fd` (ключи Microsoft, Secure Boot включён), флешка на
+xHCI, разметка MBR. Автотест `tests/vm/test_iso.py`, режимы:
+
+* `uefi-sb` — в MOK заранее добавлены ключ проекта и все сертификаты из
+  `boot/secureboot/distro` (состояние после двух шагов из `docs/SECURE-BOOT.md`);
+* `uefi-sb0` — в MOK только ключ проекта.
+
+| Образ | uefi-sb, exFAT | uefi-sb, NTFS | uefi-sb0, exFAT |
+|---|---|---|---|
+| Ubuntu Server 24.04.3 | PASS | — | отказ с советом добавить ключи дистрибутивов (PASS) |
+| Linux Mint 22.3 | PASS | — | — |
+| Debian Live 13.8 | PASS | — | — |
+| Debian netinst 13.8 | PASS | PASS | PASS |
+| Clonezilla 3.3.5 | PASS | — | — |
+| GParted Live 1.8.1 | PASS | — | — |
+| AlmaLinux 9.9 boot | PASS | — | — |
+| CentOS Stream 9 boot | PASS | — | — |
+| Fedora Server 44 netinst | PASS | — | — |
+| Proxmox VE 9.3 | PASS | — | — |
+| Hiren's BootCD PE | PASS | PASS | — |
+| Windows Server 2025 (установщик) | PASS | PASS | — |
+| Arch Linux 2026.12.01 | отказ «отключите Secure Boot» (PASS) | — | отказ (PASS) |
+| SystemRescue 13.03 | отказ «отключите Secure Boot» (PASS) | — | — |
+| Memtest86+ 9.00 | отказ «отключите Secure Boot» (PASS) | — | — |
+
+«—» — не проверялось. Ожидаемый отказ — это сообщение в меню и возврат в
+меню по Enter, без зависания.
+
+Проверено вручную в QEMU: первая загрузка без ключа проекта → shim
+«Verification failed (0x1A)» → MokManager → Enroll key from disk →
+`ENROLL_THIS_KEY_IN_MOKMANAGER.cer` → меню; пункт «Secure Boot: доверять
+ключам дистрибутивов Linux» → MokManager «Enroll MOK» (8 ключей) → пароль →
+после перезагрузки все ключи в MOK.
+
+На реальном компьютере с Secure Boot не проверено.
+

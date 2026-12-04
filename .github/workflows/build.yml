@@ -5,7 +5,7 @@ name: build
 
 on:
   push:
-    branches: [main, "stage*"]
+    branches: [main, "stage*", secureboot]
     tags: ["v*"]
   workflow_dispatch:
 
@@ -19,13 +19,27 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q build-essential bison flex gettext autoconf automake \
             autopoint libtool pkg-config python3 gawk libfreetype-dev fonts-dejavu-core \
-            python3-pil perl gcc-mingw-w64-x86-64 python3-pytest
+            python3-pil perl gcc-mingw-w64-x86-64 python3-pytest autoconf-archive \
+            sbsigntool openssl
       - uses: actions/cache@v4
         with:
           path: third_party/cache
           key: sources-${{ hashFiles('third_party/sources.lock') }}
+      # Secure Boot signing key (docs/SECURE-BOOT.md): repository secret
+      # MBUSB_SB_KEY, PEM. Without it the build stops: an unsigned GRUB would
+      # not start with Secure Boot on.
+      - name: Signing key
+        env:
+          MBUSB_SB_KEY_PEM: ${{ secrets.MBUSB_SB_KEY }}
+        run: |
+          test -n "$MBUSB_SB_KEY_PEM" || { echo "::error::secret MBUSB_SB_KEY is not set"; exit 1; }
+          umask 077
+          printf '%s\n' "$MBUSB_SB_KEY_PEM" > "$RUNNER_TEMP/mbusb-sb.key"
       - name: Build GRUB, wimboot, helpers, payload
-        run: make grub wimboot payload OUT=$PWD/out JOBS=4
+        run: make grub wimboot payload OUT=$PWD/out JOBS=4 MBUSB_SB_KEY="$RUNNER_TEMP/mbusb-sb.key"
+      - name: Remove signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/mbusb-sb.key"
       - name: Unit tests
         run: cd manager && OUT=$PWD/../out python3 -m pytest -q tests
       - name: Pack payload

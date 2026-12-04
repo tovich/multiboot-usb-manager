@@ -1,0 +1,58 @@
+MultiBoot USB Manager: allow GRUB fonts from the built-in memdisk under
+UEFI Secure Boot.
+
+With shim_lock active, GRUB 2.14 refuses every font file ("prohibited by
+secure boot policy"): a crafted PF2 font was used to bypass Secure Boot
+(CVE-2022-2601). The menu needs fonts to draw anything graphical. This
+patch allows fonts only from the memdisk embedded into the GRUB image
+(grub-mkimage -m), which is covered by the image's own signature, so no
+unsigned font is ever parsed. Fonts from any other device stay prohibited.
+
+Files: grub-core/kern/efi/sb.c
+--- a/grub-core/kern/efi/sb.c	2026-12-04 17:41:46.982012835 +0300
++++ b/grub-core/kern/efi/sb.c	2026-12-04 17:41:47.010012773 +0300
+@@ -18,6 +18,8 @@
+  *  UEFI Secure Boot related checkings.
+  */
+ 
++#include <grub/device.h>
++#include <grub/disk.h>
+ #include <grub/efi/efi.h>
+ #include <grub/efi/pe32.h>
+ #include <grub/efi/sb.h>
+@@ -119,8 +121,16 @@
+   return secureboot;
+ }
+ 
++/* Is IO a file on the memdisk built into the (signed) GRUB image? */
++static int
++file_on_memdisk (grub_file_t io)
++{
++  return io && io->device && io->device->disk && io->device->disk->dev
++	 && io->device->disk->dev->id == GRUB_DISK_DEVICE_MEMDISK_ID;
++}
++
+ static grub_err_t
+-shim_lock_verifier_init (grub_file_t io __attribute__ ((unused)),
++shim_lock_verifier_init (grub_file_t io,
+ 			 enum grub_file_type type,
+ 			 void **context __attribute__ ((unused)),
+ 			 enum grub_verify_flags *flags)
+@@ -172,6 +182,17 @@
+       *flags = GRUB_VERIFY_FLAGS_SKIP_VERIFICATION;
+       return GRUB_ERR_NONE;
+ 
++    /* Fonts: only from the memdisk, which is part of the signed image and
++       so covered by its signature. Font files from disk stay prohibited
++       (a crafted font was a Secure Boot bypass, CVE-2022-2601). */
++    case GRUB_FILE_TYPE_FONT:
++      if (file_on_memdisk (io))
++	{
++	  *flags = GRUB_VERIFY_FLAGS_SKIP_VERIFICATION;
++	  return GRUB_ERR_NONE;
++	}
++      return grub_error (GRUB_ERR_ACCESS_DENIED, N_("prohibited by secure boot policy"));
++
+     /* Other files. */
+     default:
+       return grub_error (GRUB_ERR_ACCESS_DENIED, N_("prohibited by secure boot policy"));

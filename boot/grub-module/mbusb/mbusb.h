@@ -117,6 +117,11 @@ void mbusb_hook_fini (void);
 /* ---- EFI loader with a virtual file system (efivfs.c, UEFI only) ---- */
 grub_err_t mbusb_cmd_efivfs_boot_impl (int argc, char **args);
 
+/* ---- Secure Boot state and MOK requests (secureboot.c, UEFI only) ---- */
+grub_err_t mbusb_cmd_secureboot_impl (void);
+grub_err_t mbusb_cmd_mok_check_impl (int argc, char **args);
+grub_err_t mbusb_cmd_mok_request_impl (int argc, char **args);
+
 /* ---- option parsing helper: "--name=value" ---- */
 const char *mbusb_opt (int argc, char **args, const char *name);
 

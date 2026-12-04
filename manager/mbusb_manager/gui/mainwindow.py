@@ -584,7 +584,11 @@ class MainWindow(QMainWindow):
         def done(root):
             QMessageBox.information(self, "Готово",
                                     f"Флешка подготовлена. Раздел с образами: {root}\n"
-                                    f"Скопируйте ISO-файлы кнопкой «Добавить ISO…» или в Проводнике.")
+                                    f"Скопируйте ISO-файлы кнопкой «Добавить ISO…» или в Проводнике.\n\n"
+                                    f"Secure Boot отключать не нужно. При первой загрузке на "
+                                    f"компьютере с Secure Boot появится синий экран shim: OK, "
+                                    f"сразу любая клавиша, Enroll key from disk → MBUSB-EFI → "
+                                    f"ENROLL_THIS_KEY_IN_MOKMANAGER.cer → Continue → Yes → Reboot.")
             self.reload_drive()
 
         self.run_task("Подготовка флешки", job, on_done=done)

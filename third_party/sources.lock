@@ -1,4 +1,4 @@
 # name  version  sha256  url
 # Every build input downloaded from the network is pinned here.
-grub     2.12  f3c97391f7c4eaa677a78e090c7e97e6dc47b16f655f04683ebd37bef7fe0faa  https://ftp.gnu.org/gnu/grub/grub-2.12.tar.xz
+grub     2.14  bc8d3c73535b8838d8c8e2654d73edc4e6ae8c8acdb45d5df5dc9a1547446d43  https://ftp.gnu.org/gnu/grub/grub-2.14.tar.xz
 wimboot  2.9.0 3b83be6d55cf49a4a997189dbbb048024c5232b0d7f8a45fc864b290dc04a4e5  https://github.com/ipxe/wimboot/archive/refs/tags/v2.9.0.tar.gz

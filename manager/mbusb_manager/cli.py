@@ -192,6 +192,8 @@ def device_cmd(a) -> int:
         root = be.prepare(d, a.scheme or L.recommended_scheme(d.size), a.fs, P.load(pl_path),
                           allow_cards=a.cards, log=print)
         print(f"prepared, MBUSB at {root}")
+        print("Secure Boot: on first boot enroll ENROLL_THIS_KEY_IN_MOKMANAGER.cer "
+              "(MBUSB-EFI) in MokManager: Enroll key from disk (see docs/SECURE-BOOT.md)")
         return 0
     try:
         state = be.inspect(d)

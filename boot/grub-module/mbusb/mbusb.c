@@ -12,6 +12,7 @@
  *   mbusb_sysinfo --disk=hdN ...   see sysinfo.c
  *   mbusb_screen                   screen size and theme scale, see sysinfo.c
  *   mbusb_palette INDEX #RRGGBB    terminal colour of the video mode, see sysinfo.c
+ *   mbusb_secureboot, mbusb_mok_check, mbusb_mok_request   (UEFI) see secureboot.c
  *   mbusb_sortwords VAR WORD...    VAR = the words sorted by byte value, space separated
  *                                  (profile files NN-name.cfg are tried in this order)
  *   mbusb_template SRC --out=theme|info
@@ -410,6 +411,27 @@ cmd_efivfs_boot (grub_command_t cmd __attribute__ ((unused)), int argc, char **a
   return mbusb_cmd_efivfs_boot_impl (argc, args);
 }
 static grub_command_t c_efivfs;
+
+static grub_err_t
+cmd_secureboot (grub_command_t cmd __attribute__ ((unused)),
+		int argc __attribute__ ((unused)), char **args __attribute__ ((unused)))
+{
+  return mbusb_cmd_secureboot_impl ();
+}
+
+static grub_err_t
+cmd_mok_check (grub_command_t cmd __attribute__ ((unused)), int argc, char **args)
+{
+  return mbusb_cmd_mok_check_impl (argc, args);
+}
+
+static grub_err_t
+cmd_mok_request (grub_command_t cmd __attribute__ ((unused)), int argc, char **args)
+{
+  return mbusb_cmd_mok_request_impl (argc, args);
+}
+
+static grub_command_t c_secureboot, c_mok_check, c_mok_request;
 #endif
 
 static grub_command_t c_screen, c_palette, c_settings, c_images, c_image_get, c_scan, c_menu,
@@ -428,6 +450,13 @@ GRUB_MOD_INIT (mbusb)
 				  "Append to linux/initrd arguments of a foreign menu");
   mbusb_hook_init ();
 #ifdef GRUB_MACHINE_EFI
+  c_secureboot = grub_register_command ("mbusb_secureboot", cmd_secureboot, "",
+					"Secure Boot state into $mbusb_sb");
+  c_mok_check = grub_register_command ("mbusb_mok_check", cmd_mok_check, "FILE...",
+				       "Count certificates not in the MOK list");
+  c_mok_request = grub_register_command ("mbusb_mok_request", cmd_mok_request,
+					 "--password=DIGITS|auto FILE...",
+					 "Ask shim to enroll certificates");
   c_efivfs = grub_register_command ("mbusb_efivfs_boot", cmd_efivfs_boot,
 				    "[--options=TEXT] LOADER NAME:PATH...",
 				    "Start an EFI loader with a virtual file system");
@@ -480,6 +509,9 @@ GRUB_MOD_FINI (mbusb)
   grub_unregister_command (c_hook);
   mbusb_hook_fini ();
 #ifdef GRUB_MACHINE_EFI
+  grub_unregister_command (c_secureboot);
+  grub_unregister_command (c_mok_check);
+  grub_unregister_command (c_mok_request);
   grub_unregister_command (c_efivfs);
 #endif
   for (i = 0; i < SLOT_COUNT; i++)

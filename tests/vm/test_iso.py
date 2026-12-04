@@ -19,6 +19,12 @@ Systems that write nothing to the serial port (Windows, WinPE) are checked
 on screenshots with tesseract OCR (SCREEN). Expected refusals (REFUSE) pass
 when GRUB shows the given message.
 
+Secure Boot (OVMF with Microsoft keys, Secure Boot on):
+  uefi-sb    the project key and all distribution keys already in the MOK
+             list (state after both MokManager steps of docs/SECURE-BOOT.md)
+  uefi-sb0   only the project key: distribution kernels must be refused
+             with the Secure Boot hint, Debian-signed ones must start
+
 Usage: test_iso.py [--only SUBSTRING] [--fw uefi|bios] [--fs exfat|ntfs]
                    [--combos uefi:exfat,bios:ntfs] [--fragment] [--space]
 """
@@ -134,6 +140,24 @@ MENUS = {
     # "Terminal UI, Serial Console" is the 4th entry when not automated.
     "proxmox-ve-9.3-1": ("Install Proxmox VE (Graphical)", ["home", "ret"]),
 }
+
+# Secure Boot: systems without signed boot files must be refused with the
+# hint to switch Secure Boot off (no hang, no start).
+SB_UNSIGNED = ("systemrescue-13.03", "arch-2026.12.01", "memtest86plus-9.00")
+for _n in SB_UNSIGNED:
+    for _fw in ("uefi-sb", "uefi-sb0"):
+        REFUSE[(_n, _fw)] = "отключите Secure Boot"
+# Only the project key enrolled: kernels signed by Canonical, Red Hat,
+# AlmaLinux, Proxmox CAs are refused with the hint to trust their keys.
+for _n in ("ubuntu-server-24.04.3", "mint-22.3-xfce", "alma-9.9-boot",
+           "centos-stream-9-boot", "fedora-server-44-netinst", "proxmox-ve-9.3-1"):
+    REFUSE[(_n, "uefi-sb0")] = "доверять ключам дистрибутивов"
+
+SB_DIR = os.path.join(ROOT, "boot", "secureboot")
+SB_CERTS = {"uefi-sb": [os.path.join(SB_DIR, "mbusb-sb.cer")] + sorted(
+                os.path.join(SB_DIR, "distro", f)
+                for f in os.listdir(os.path.join(SB_DIR, "distro"))),
+            "uefi-sb0": [os.path.join(SB_DIR, "mbusb-sb.cer")]}
 
 MENU_WAIT = 120
 
@@ -258,8 +282,10 @@ def run(case, fw: str, fs: str, fragment: bool = False, space: bool = False,
             rel = build_disk(disk, os.path.join(ISO_DIR, isofile), folder, fs,
                              EXTRA.get(name, ""), fragment, space,
                              None if name in NO_CONSOLE else "console=ttyS0,115200")
-        vm = VM(disk, work, fw, "xhci", memory=MEMORY.get(name, 3072), name="vm",
-                 vga="virtio" if name in SCREEN else None)
+        vm = VM(disk, work, "uefi-sb" if fw in SB_CERTS else fw, "xhci",
+                memory=MEMORY.get(name, 3072), name="vm",
+                vga="virtio" if name in SCREEN else None)
+        vm.mok_certs = tuple(SB_CERTS.get(fw, ()))
         with vm:
             vm.wait_serial("GNU GRUB  version", timeout=300)
             time.sleep(3)
@@ -303,7 +329,7 @@ def run(case, fw: str, fs: str, fragment: bool = False, space: bool = False,
                         time.sleep(30)
                         after = clean(vm.serial_text()[start:])[len(t):]
                         started = [m for m in ("Linux version", "Kernel panic",
-                                               "wimboot v") if m in after]
+                                               "wimboot v", "Memtest86+ v") if m in after]
                         verdict = not started
                         t += (f"\n[test] expected refusal: {refuse}" if verdict else
                               f"\n[test] refusal shown, but then started: {started}")

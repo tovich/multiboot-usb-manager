@@ -1,0 +1,74 @@
+MultiBoot USB Manager: keep the UDF and NTFS file systems under UEFI
+Secure Boot (lockdown).
+
+GRUB 2.14 does not register a number of file systems when lockdown is
+active (upstream commit "fs: Disable many filesystems under lockdown",
+part of the February 2025 security release). For UDF and NTFS this is
+defence in depth: the known bugs in both drivers (for example
+CVE-2025-0689 in UDF, CVE-2023-4692 and CVE-2023-4693 in NTFS, and the
+other UDF/NTFS fixes of the 2025 security release) are fixed in 2.14
+itself.
+
+Without UDF GRUB cannot read any current Microsoft ISO (Windows 10/11,
+Windows Server): their ISO9660 part holds only readme.txt, all files are
+in UDF. Without NTFS GRUB cannot read the MBUSB data partition when the
+drive was written with NTFS, so no image at all could be started. Both
+are the main use of this project, so this patch registers the two
+drivers under lockdown as well. All other file systems that upstream
+disables under lockdown (affs, bfs, hfs, jfs, minix, nilfs2, reiserfs,
+romfs, sfs, ufs, cbfs) stay disabled.
+
+The trade-off is documented in docs/SECURE-BOOT.md. If a new bug is found
+in either driver, the fix needs a new release of this project.
+
+Files: grub-core/fs/udf.c, grub-core/fs/ntfs.c
+diff -ru a/grub-core/fs/ntfs.c b/grub-core/fs/ntfs.c
+--- a/grub-core/fs/ntfs.c	2026-12-04 19:26:24.399251886 +0300
++++ b/grub-core/fs/ntfs.c	2026-12-04 19:26:24.439251839 +0300
+@@ -1656,16 +1656,14 @@
+ 
+ GRUB_MOD_INIT (ntfs)
+ {
+-  if (!grub_is_lockdown ())
+-    {
+-      grub_ntfs_fs.mod = mod;
+-      grub_fs_register (&grub_ntfs_fs);
+-    }
++  /* MultiBoot USB Manager: registered under lockdown too (see
++     boot/grub-patches/0002 in the MultiBoot USB Manager sources).  */
++  grub_ntfs_fs.mod = mod;
++  grub_fs_register (&grub_ntfs_fs);
+   my_mod = mod;
+ }
+ 
+ GRUB_MOD_FINI (ntfs)
+ {
+-  if (!grub_is_lockdown ())
+-    grub_fs_unregister (&grub_ntfs_fs);
++  grub_fs_unregister (&grub_ntfs_fs);
+ }
+diff -ru a/grub-core/fs/udf.c b/grub-core/fs/udf.c
+--- a/grub-core/fs/udf.c	2026-12-04 19:26:24.399251886 +0300
++++ b/grub-core/fs/udf.c	2026-12-04 19:26:24.435251844 +0300
+@@ -1456,16 +1456,14 @@
+ 
+ GRUB_MOD_INIT (udf)
+ {
+-  if (!grub_is_lockdown ())
+-    {
+-      grub_udf_fs.mod = mod;
+-      grub_fs_register (&grub_udf_fs);
+-    }
++  /* MultiBoot USB Manager: registered under lockdown too (see
++     boot/grub-patches/0002 in the MultiBoot USB Manager sources).  */
++  grub_udf_fs.mod = mod;
++  grub_fs_register (&grub_udf_fs);
+   my_mod = mod;
+ }
+ 
+ GRUB_MOD_FINI (udf)
+ {
+-  if (!grub_is_lockdown ())
+-    grub_fs_unregister (&grub_udf_fs);
++  grub_fs_unregister (&grub_udf_fs);
+ }

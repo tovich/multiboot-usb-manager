@@ -486,8 +486,10 @@ mbusb_cmd_efivfs_boot_impl (int argc, char **args)
       goto out;
     }
 
-  st = b->load_image (0, grub_efi_image_handle,
-		      (grub_efi_device_path_t *) &vfs_dp, lbuf, lsize, &image);
+  /* grub_efi_load_image goes through shim's image loader when Secure Boot
+     is on (GRUB 2.14): shim checks the image against db and the MOK list. */
+  st = grub_efi_load_image (0, grub_efi_image_handle,
+			    (grub_efi_device_path_t *) &vfs_dp, lbuf, lsize, &image);
   if (st != GRUB_EFI_SUCCESS)
     {
       err = grub_error (GRUB_ERR_BAD_OS, "cannot load %s (%lx)", args[first],
@@ -517,7 +519,7 @@ mbusb_cmd_efivfs_boot_impl (int argc, char **args)
     }
 
   grub_errno = GRUB_ERR_NONE;
-  st = b->start_image (image, &exit_size, &exit_data);
+  st = grub_efi_start_image (image, &exit_size, &exit_data);
   if (exit_data)
     b->free_pool (exit_data);
   err = grub_error (GRUB_ERR_BAD_OS, "%s returned (%lx)", args[first],
@@ -525,7 +527,7 @@ mbusb_cmd_efivfs_boot_impl (int argc, char **args)
 
  out:
   if (image)
-    b->unload_image (image);
+    grub_efi_unload_image (image);
   if (vfs_handle)
     {
       b->uninstall_protocol_interface (vfs_handle, &sfs_guid, &sfs);

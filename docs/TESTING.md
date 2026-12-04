@@ -182,6 +182,28 @@ python3 tests/vm/test_gui_flow.py --scheme gpt --fs ntfs
 
 ![Окно в Windows](img/gui-windows.png)
 
+## Secure Boot (версия 0.2.0)
+
+Режимы прошивки в `tests/vm/qemu.py`: `uefi-sb` — OVMF с включённым Secure
+Boot и ключами Microsoft (`OVMF_CODE_4M.secboot.fd`, `OVMF_VARS_4M.ms.fd`,
+`q35,smm=on`). Ключи MOK добавляются в копию переменных до загрузки
+(`virt-fw-vars --add-mok`, пакет `python3-virt-firmware`).
+
+```sh
+OUT=... python3 tests/vm/test_iso.py --combos uefi-sb:exfat         # MOK: ключ проекта + ключи дистрибутивов
+OUT=... python3 tests/vm/test_iso.py --combos uefi-sb0:exfat        # MOK: только ключ проекта
+OUT=... python3 tests/vm/test_iso.py --only winserver --combos uefi-sb:ntfs
+```
+
+Для неподписанных систем (Arch, SystemRescue, Memtest86+) тест ожидает
+сообщение «отключите Secure Boot», для Ubuntu, Mint, Alma, CentOS, Fedora и
+Proxmox в режиме `uefi-sb0` — совет «доверять ключам дистрибутивов».
+Результаты — в `docs/COMPAT-MATRIX.md`, раздел «Secure Boot».
+
+Первая загрузка без ключа (MokManager, «Enroll key from disk») и пункт меню
+с запросом ключей дистрибутивов проверены вручную в QEMU; автотеста для них
+нет.
+
 ## Что нельзя проверить в этой среде
 
 * **Реальные прошивки и контроллеры USB 2.0/3.0.** В QEMU используются OVMF
@@ -206,6 +228,9 @@ python3 tests/vm/test_gui_flow.py --scheme gpt --fs ntfs
    свой носитель. Неподдерживаемый образ — экран с причиной, Enter
    возвращает в меню, компьютер не перезагружается и не зависает.
 7. Пункты «Перезагрузка», «Выключение», «Настройки UEFI» работают.
+8. Secure Boot включён: при первой загрузке shim показывает «Verification
+   failed», ключ добавляется через MokManager (`docs/SECURE-BOOT.md`), после
+   перезагрузки в шапке меню «Secure Boot»; Windows и Debian загружаются.
 
 ### Чек-лист программы для Windows
 

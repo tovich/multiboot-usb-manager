@@ -19,6 +19,10 @@ from PIL import Image
 
 OVMF_CODE = "/usr/share/OVMF/OVMF_CODE_4M.fd"
 OVMF_VARS = "/usr/share/OVMF/OVMF_VARS_4M.fd"
+# firmware="uefi-sb": Secure Boot on, Microsoft keys in db/KEK (like a
+# typical PC). Needs SMM, so the machine gets smm=on.
+OVMF_CODE_SB = "/usr/share/OVMF/OVMF_CODE_4M.secboot.fd"
+OVMF_VARS_SB = "/usr/share/OVMF/OVMF_VARS_4M.ms.fd"
 
 
 class VM:
@@ -37,6 +41,35 @@ class VM:
         self.shots = 0
 
     fw_resolution: tuple[int, int] | None = None
+    # Certificates (DER/PEM files) put into shim's MokList before the start,
+    # as if enrolled in MokManager earlier.
+    mok_certs: tuple[str, ...] = ()
+    # Keep the UEFI variables of the previous start (MokNew written by GRUB,
+    # MokList after enrollment) instead of a fresh copy.
+    keep_vars: bool = False
+
+    def _virt_fw_vars(self, vars_fd: str, *args: str) -> None:
+        tool = shutil.which("virt-fw-vars") or os.path.join(
+            os.path.dirname(sys.executable), "virt-fw-vars")
+        subprocess.run([tool, "-i", vars_fd, "-o", vars_fd + ".new", *args],
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        os.replace(vars_fd + ".new", vars_fd)
+
+    def read_var(self, name: str) -> bytes | None:
+        """Data of a UEFI variable in the VM's NVRAM (VM stopped)."""
+        import json
+        import tempfile
+        vars_fd = os.path.join(self.workdir, f"{self.name}.vars.fd")
+        with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as f:
+            out = f.name
+        try:
+            self._virt_fw_vars(vars_fd, "--output-json", out)
+            for v in json.load(open(out))["variables"]:
+                if v["name"] == name:
+                    return bytes.fromhex(v["data"])
+            return None
+        finally:
+            os.remove(out)
 
     @staticmethod
     def _set_fw_resolution(vars_fd: str, w: int, h: int) -> None:
@@ -77,12 +110,20 @@ class VM:
                "-display", "none", *self._vga_args(), "-nic", "none",
                "-serial", f"file:{self.serial}",
                "-monitor", f"unix:{self.monsock},server,nowait"]
-        if self.firmware == "uefi":
+        if self.firmware in ("uefi", "uefi-sb"):
+            sb = self.firmware == "uefi-sb"
             vars_copy = os.path.join(self.workdir, f"{self.name}.vars.fd")
-            shutil.copyfile(OVMF_VARS, vars_copy)
-            if self.fw_resolution:
-                self._set_fw_resolution(vars_copy, *self.fw_resolution)
-            cmd += ["-drive", f"if=pflash,format=raw,readonly=on,file={OVMF_CODE}",
+            if not (self.keep_vars and os.path.exists(vars_copy)):
+                shutil.copyfile(OVMF_VARS_SB if sb else OVMF_VARS, vars_copy)
+                if self.fw_resolution:
+                    self._set_fw_resolution(vars_copy, *self.fw_resolution)
+                for i, cert in enumerate(self.mok_certs):
+                    self._virt_fw_vars(vars_copy, "--add-mok",
+                                       f"7a3d6b2e-5c1f-4e8a-9b40-4d42555342{i:02x}", cert)
+            if sb:
+                cmd[cmd.index("q35")] = "q35,smm=on"
+                cmd += ["-global", "driver=cfi.pflash01,property=secure,value=on"]
+            cmd += ["-drive", f"if=pflash,format=raw,readonly=on,file={OVMF_CODE_SB if sb else OVMF_CODE}",
                     "-drive", f"if=pflash,format=raw,file={vars_copy}"]
         if self.usb == "xhci":
             cmd += ["-device", "qemu-xhci,id=usbc"]

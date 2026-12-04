@@ -12,14 +12,14 @@
 
 | Вопрос | Решение | Почему |
 |---|---|---|
-| Загрузчик | **GRUB 2.12** (исходники upstream, без патчей) + собственный модуль `mbusb.mod` на C | Один загрузчик для UEFI и BIOS. Умеет читать exFAT и NTFS, монтировать ISO через loopback, загружать ядро Linux, wimboot, memdisk и запускать другие EFI-программы. Модуль закрывает то, чего в GRUB нет (см. §5) |
+| Загрузчик | **GRUB 2.14** (исходники upstream + два патча для Secure Boot, `boot/grub-patches`) + собственный модуль `mbusb.mod` на C | Один загрузчик для UEFI и BIOS. Умеет читать exFAT и NTFS, монтировать ISO через loopback, загружать ядро Linux, wimboot, memdisk и запускать другие EFI-программы. Модуль закрывает то, чего в GRUB нет (см. §5) |
 | Windows ISO | **wimboot** (проект iPXE) + помощник в WinPE, который подключает ISO как виртуальный DVD | Работает и в UEFI, и в BIOS. Содержимое ISO не меняется. Распаковывать ничего не нужно |
 | Linux ISO | Цепочка методов: родной `loopback.cfg` → параметры поиска ISO самого дистрибутива → **виртуальный CD через device-mapper** (наш initrd-модуль) | После старта ядро должно снова найти ISO. Готового способа, который работает со всеми дистрибутивами, нет |
 | Схема разделов | По умолчанию **MBR**, по выбору **GPT** (обязательно для дисков > 2 ТиБ) | MBR лучше всего работает со старыми BIOS. Обе схемы загружаются и в UEFI, и в BIOS |
 | Раздел ISO | **exFAT** по умолчанию, **NTFS** по выбору | Нет предела 4 ГиБ на файл. GRUB читает обе системы. Windows работает с обеими без драйверов |
 | Системный раздел | **FAT32, 128 МиБ**, ESP | FAT32 читают все прошивки UEFI |
-| Secure Boot | **В версии 1.0 нет.** Пользователь отключает Secure Boot. План на будущее — в §9 | Подпись нужна на каждом звене цепочки, включая wimboot и ядра чужих дистрибутивов. Без существенного усложнения это не сделать (см. §9) |
-| Мышь в меню | **Нет** | В GRUB 2.12 нет мыши в графическом меню. Меню полностью управляется с клавиатуры |
+| Secure Boot | **С версии 0.2.0:** shim Debian (подписан Microsoft) → наш GRUB, подписанный ключом проекта; ключ один раз добавляется в MOK (§9) | Secure Boot не нужно отключать для Windows, WinPE и подписанных дистрибутивов Linux; ядра проверяет shim, проверки не обходятся |
+| Мышь в меню | **Нет** | В GRUB нет мыши в графическом меню. Меню полностью управляется с клавиатуры |
 | Утилита управления | Python 3.12+, PySide6, WinAPI через ctypes, PowerShell для разделов; PyInstaller для EXE | Как в задании. Общее ядро на Python работает и в Linux: на нём собираются тестовые образы для QEMU |
 | Лицензия | **GPL-3.0-or-later** | Модуль GRUB собирается вместе с GRUB (GPLv3). wimboot, memdisk и busybox под GPLv2+ |
 
@@ -211,7 +211,7 @@ mbusb_boot <путь>
 | `mbusb_palette` | меняет один из 16 цветов терминала в видеорежиме: стандартный цвет текста gfxterm (light-gray) на светлой теме становится тёмно-серым |
 | `mbusb_info` | текстовый файл в `(proc)` с параметрами для помощников (путь ISO, раздел, экстенты) — его получают wimboot и initrd через `newc:` |
 
-Модуль собирается из дерева исходников GRUB 2.12. Для этого в
+Модуль собирается из дерева исходников GRUB 2.14. Для этого в
 `Makefile.core.def` добавляется одна запись. Сам GRUB не патчится.
 
 ---
@@ -324,26 +324,26 @@ mbusb_boot <путь>
 
 ---
 
-## 9. Secure Boot — почему не в 1.0 и как добавить позже
+## 9. Secure Boot
 
-Цепочка с Secure Boot выглядит так: подписанный Microsoft `shim` → наш GRUB,
-подписанный **нашим** ключом, который пользователь один раз регистрирует в
-MokManager → то, что запускает GRUB, тоже проверяется (`shim_lock`).
+Реализовано в версии 0.2.0, подробно — `docs/SECURE-BOOT.md`.
 
-Проблема в последнем звене:
+Цепочка: подписанный Microsoft `shim` 16.1 из Debian 13 → наш GRUB 2.14,
+подписанный ключом проекта (пользователь один раз добавляет его в MOK через
+MokManager) → всё, что запускает GRUB, проверяет shim (`shim_lock`):
 
-* Ядра Ubuntu, Fedora и других дистрибутивов подписаны **их** ключами. Наш shim
-  доверяет только своему вендору и MOK. Пришлось бы регистрировать в MOK
-  сертификат каждого дистрибутива или хеш каждого ядра.
-* wimboot, memdisk, mbusb-init и родные загрузчики из ISO (метод M5) тоже
-  должны пройти проверку.
-* Ventoy решает это тем, что его GRUB не проверяет подписи загружаемых ядер.
-  По сути это обход Secure Boot, а не его поддержка.
+* Ядра Debian (и Clonezilla, GParted Live) проходят сразу: shim Debian доверяет
+  ключу Debian.
+* Ядра Ubuntu, Fedora, CentOS, AlmaLinux, Proxmox и других подписаны ключами
+  своих проектов. Пункт меню записывает запрос MokManager (`MokNew`/`MokAuth`)
+  на сертификаты из `boot/secureboot/distro`, пользователь подтверждает его
+  паролем.
+* wimboot подписан ключом проекта; загрузчик Windows из ISO подписан
+  Microsoft. Модуль `mbusb` запускает EFI-программы через shim.
+* Неподписанные системы (Arch, SystemRescue, Memtest86+) не загружаются; меню
+  объясняет, что нужно отключить Secure Boot.
 
-Возможный план (этап 6, по согласованию): shim + MOK + наш подписанный GRUB.
-Подписанные ядра дистрибутивов, чьи сертификаты пользователь зарегистрировал,
-загружались бы через `shim_lock`. Для остального меню прямо говорит:
-«отключите Secure Boot».
+В отличие от Ventoy, GRUB проекта не отключает проверку подписей ядер.
 
 ---
 
@@ -395,7 +395,7 @@ Windows здесь не годятся: diskpart и Storage cmdlets не соз�
 
 ## 11. Ограничения совместимости (известные заранее)
 
-1. **Secure Boot** нужно отключать (§9).
+1. **Secure Boot** нужно отключать только для неподписанных систем (Arch, SystemRescue, Memtest86+), §9.
 2. **Мышь** в меню не поддерживается.
 3. **Модель USB в BIOS** не показывается: INT 13h её не сообщает. Показывается
    только объём.
@@ -437,7 +437,7 @@ Windows здесь не годятся: diskpart и Storage cmdlets не соз�
 
 | | UEFI x64 | BIOS | ISO через loopback | exFAT/NTFS | Linux, wimboot, chainload | Графическое меню | Мышь | Secure Boot |
 |---|---|---|---|---|---|---|---|---|
-| **GRUB 2.12** | ✓ | ✓ | ✓ | ✓ / ✓ | ✓ / ✓ / ✓ | gfxmenu (темы) | ✗ | через shim |
+| **GRUB 2.14** | ✓ | ✓ | ✓ | ✓ / ✓ | ✓ / ✓ / ✓ | gfxmenu (темы) | ✗ | через shim |
 | Syslinux/ISOLINUX 6.04 | частично, заброшен | ✓ | ✗ | ✗ / ✗ (только FAT/ext) | ✓ / ✓ (BIOS) / ✓ | vesamenu | ✗ | ✗ |
 | systemd-boot | ✓ | ✗ | ✗ | только FAT (ESP) | EFI-заглушки, без ISO | простое | ✗ | ✓ |
 | rEFInd | ✓ | ✗ | ✗ | через EFI-драйверы | EFI-заглушки, chainload | ✓ красивое | ✓ | через shim |
@@ -467,7 +467,7 @@ multiboot-usb-manager/
 │   ├── TESTING.md             автотесты QEMU + чек-лист для реального железа
 │   └── COMPAT-MATRIX.md       что проверено: ISO × UEFI/BIOS × MBR/GPT × exFAT/NTFS
 ├── third_party/
-│   ├── sources.lock           URL + SHA256: grub-2.12, wimboot, syslinux-6.04 (memdisk), busybox, шрифты
+│   ├── sources.lock           URL + SHA256: grub-2.14, wimboot, syslinux-6.04 (memdisk), busybox, шрифты
 │   └── fetch.sh               скачивание и проверка (интернет нужен только при сборке)
 ├── boot/
 │   ├── grub-module/mbusb/     mbusb.c ini.c scan.c extents_exfat.c extents_ntfs.c vcd_efi.c sysinfo.c
@@ -477,7 +477,7 @@ multiboot-usb-manager/
 │   ├── linux-inject/          mbusb-init (sh), dmlinear.c (мини-аналог dmsetup), busybox.config
 │   └── winpe-helper/          mbusb-pe.c, winpeshl.ini, Makefile (mingw-w64)
 ├── build/
-│   ├── build-grub.sh          сборка GRUB 2.12 + mbusb.mod → BOOTX64.EFI, core.img (MBR/GPT), модули
+│   ├── build-grub.sh          сборка GRUB 2.14 + патчи + mbusb.mod → BOOTX64.EFI, core.img (MBR/GPT), модули
 │   ├── build-inject.sh        статический busybox + dmlinear → mbusb-linux.cpio.gz
 │   ├── build-winpe-helper.sh
 │   ├── build-payload.sh       сборка содержимого ESP + manifest.sha256 → dist/payload/
@@ -499,7 +499,7 @@ multiboot-usb-manager/
 ## 14. План реализации после согласования
 
 **Этап 2 (первый рабочий прототип):**
-1. Воспроизводимая сборка GRUB 2.12 из исходников, модуль `mbusb.mod`
+1. Воспроизводимая сборка GRUB 2.14 из исходников, модуль `mbusb.mod`
    (ini, scan, filter, sysinfo).
 2. `tools`: тестовый образ диска в Linux (MBR и GPT, exFAT и NTFS).
 3. Меню: тема, сканирование, категории, поиск, сортировка, таймер, сведения.
