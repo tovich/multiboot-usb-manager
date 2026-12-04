@@ -204,6 +204,19 @@ Proxmox в режиме `uefi-sb0` — совет «доверять ключа�
 с запросом ключей дистрибутивов проверены вручную в QEMU; автотеста для них
 нет.
 
+### Результаты версии 0.2.0 (04.12.2026)
+
+* Меню, `test_menu.py --quick`: 7 из 7 конфигураций PASS.
+* ISO без Secure Boot, `--combos uefi:exfat,bios:ntfs`: 30 из 30 PASS
+  (Hiren's PE в BIOS — ожидаемый отказ «слишком велик для режима BIOS»;
+  после патча 0003, ошибка которого найдена этим прогоном).
+* ISO с Secure Boot — таблица в `docs/COMPAT-MATRIX.md`.
+* Флешки, подготовленные программой в Windows (GitHub Actions, VHD: GPT+NTFS
+  и MBR+exFAT), `test_vhd_boot.py`: UEFI, BIOS, UEFI с Secure Boot — 6 из 6
+  PASS (после патча 0004: GRUB 2.14 не читал `settings.ini` с NTFS,
+  отформатированной Windows).
+* Модульные тесты программы: 42 PASS.
+
 ## Что нельзя проверить в этой среде
 
 * **Реальные прошивки и контроллеры USB 2.0/3.0.** В QEMU используются OVMF
