@@ -10,6 +10,8 @@
  *   mbusb_scan  --root=DEV ...     see scan.c
  *   mbusb_menu  --out=menu|search ...   see scan.c; result in (proc)/mbusb_<out>.cfg
  *   mbusb_sysinfo --disk=hdN ...   see sysinfo.c
+ *   mbusb_screen                   screen size and theme scale, see sysinfo.c
+ *   mbusb_palette INDEX #RRGGBB    terminal colour of the video mode, see sysinfo.c
  *   mbusb_sortwords VAR WORD...    VAR = the words sorted by byte value, space separated
  *                                  (profile files NN-name.cfg are tried in this order)
  *   mbusb_template SRC --out=theme|info
@@ -251,6 +253,19 @@ cmd_sysinfo (grub_command_t cmd __attribute__ ((unused)), int argc, char **args)
 }
 
 static grub_err_t
+cmd_screen (grub_command_t cmd __attribute__ ((unused)),
+	    int argc __attribute__ ((unused)), char **args __attribute__ ((unused)))
+{
+  return mbusb_cmd_screen_impl ();
+}
+
+static grub_err_t
+cmd_palette (grub_command_t cmd __attribute__ ((unused)), int argc, char **args)
+{
+  return mbusb_cmd_palette_impl (argc, args);
+}
+
+static grub_err_t
 cmd_template (grub_command_t cmd __attribute__ ((unused)), int argc,
 	      char **args)
 {
@@ -397,7 +412,7 @@ cmd_efivfs_boot (grub_command_t cmd __attribute__ ((unused)), int argc, char **a
 static grub_command_t c_efivfs;
 #endif
 
-static grub_command_t c_settings, c_images, c_image_get, c_scan, c_menu,
+static grub_command_t c_screen, c_palette, c_settings, c_images, c_image_get, c_scan, c_menu,
   c_sysinfo, c_template, c_sortwords, c_extents, c_hook;
 
 GRUB_MOD_INIT (mbusb)
@@ -438,6 +453,10 @@ GRUB_MOD_INIT (mbusb)
 				     "Collect system information");
   c_sortwords = grub_register_command ("mbusb_sortwords", cmd_sortwords,
 				       "VAR WORD...", "Sort words into VAR");
+  c_screen = grub_register_command ("mbusb_screen", cmd_screen, "",
+				    "Screen size and theme scale");
+  c_palette = grub_register_command ("mbusb_palette", cmd_palette, "INDEX #RRGGBB",
+				     "Change a terminal colour of the video mode");
   c_template = grub_register_command ("mbusb_template", cmd_template,
 				      "SRC --out=theme|info|pe",
 				      "Expand ${var} in a template");
@@ -454,6 +473,8 @@ GRUB_MOD_FINI (mbusb)
   grub_unregister_command (c_menu);
   grub_unregister_command (c_sysinfo);
   grub_unregister_command (c_template);
+  grub_unregister_command (c_screen);
+  grub_unregister_command (c_palette);
   grub_unregister_command (c_sortwords);
   grub_unregister_command (c_extents);
   grub_unregister_command (c_hook);

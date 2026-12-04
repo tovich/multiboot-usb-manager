@@ -5,12 +5,18 @@ Everything is drawn from code, so the theme is reproducible and has no
 third-party artwork. Output (PNG, 8-bit RGBA/RGB, non-interlaced — what the
 GRUB png reader supports):
 
-  background.png   1920x1080 dark gradient
-  logo.png         64x64 program logo
-  select_*.png     9-slice rounded highlight of the selected menu item
-  panel_*.png      9-slice menu panel
-  scroll_*.png, thumb_*.png  scrollbar frame and thumb
-  icons/<class>.png 32x32 icons, one per menu class
+  background.png   1920x1080 light gradient
+  logo.png         64x64 program logo; logo<N>.png for interface scale N
+  select<N>_*.png  9-slice rounded highlight of the selected menu item
+  panel<N>_*.png   9-slice menu panel
+  tbox<N>_*.png    9-slice frame of the text window
+  scroll<N>_*.png, thumb<N>_*.png  scrollbar frame and thumb
+  icons/<class>.png  32x32 icons (also the folder a user theme overrides)
+  icons<N>/<class>.png  icons in the exact size of scale N
+
+Scale N = 1..4 (boot/grub/lib/ui.cfg, mbusb_ui_scale): everything is drawn
+in the size it is shown in, GRUB does not have to rescale (its scaling is
+bilinear and makes small pictures blurry).
 
 Usage: make-assets.py OUTDIR
 """
@@ -44,20 +50,21 @@ def save(img, path):
 
 
 def background(out):
+    """Light, calm gradient with a faint blue glow in the top left corner."""
     w, h = 1920, 1080
     img = Image.new("RGB", (w, h))
     px = img.load()
-    top = (17, 20, 27)
-    bottom = (11, 13, 18)
-    cx, cy = w * 0.25, h * 0.0
+    top = (246, 248, 251)
+    bottom = (231, 235, 241)
+    cx, cy = w * 0.2, 0.0
     for y in range(h):
         t = y / (h - 1)
         base = [top[i] + (bottom[i] - top[i]) * t for i in range(3)]
         for x in range(w):
             d = math.hypot(x - cx, (y - cy) * 1.3) / (w * 0.9)
-            glow = max(0.0, 1.0 - d) ** 2 * 14
-            px[x, y] = (int(base[0] + glow * 0.4), int(base[1] + glow * 0.6),
-                        int(base[2] + glow))
+            glow = max(0.0, 1.0 - d) ** 2 * 10
+            px[x, y] = (int(base[0] - glow * 0.8), int(base[1] - glow * 0.3),
+                        min(255, int(base[2] + glow * 0.2)))
     save(img, os.path.join(out, "background.png"))
 
 
@@ -69,7 +76,7 @@ def rounded(size, radius, fill):
     return img
 
 
-def logo(out):
+def logo(out, size=64, name="logo.png"):
     s = 64 * SS
     img = Image.new("RGBA", (s, s), (0, 0, 0, 0))
     # gradient rounded square
@@ -91,17 +98,17 @@ def logo(out):
         d.rounded_rectangle((14 * SS, yy * SS, 50 * SS, (yy + 8) * SS), 4 * SS,
                             fill=(255, 255, 255, alpha))
     d.ellipse((42 * SS, 20 * SS, 46 * SS, 24 * SS), fill=c1 + (255,))
-    img = img.resize((64, 64), Image.LANCZOS)
-    save(img, os.path.join(out, "logo.png"))
+    img = img.resize((size, size), Image.LANCZOS)
+    save(img, os.path.join(out, name))
 
 
-def nine_slice(out, prefix, size, radius, fill, border=None):
+def nine_slice(out, prefix, size, radius, fill, border=None, border_w=1):
     """Write prefix_{nw,n,ne,w,c,e,sw,s,se}.png for a GRUB styled box."""
     s = size
     img = Image.new("RGBA", (s * SS, s * SS), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     d.rounded_rectangle((0, 0, s * SS - 1, s * SS - 1), radius * SS, fill=fill,
-                        outline=border, width=SS if border else 0)
+                        outline=border, width=SS * border_w if border else 0)
     img = img.resize((s, s), Image.LANCZOS)
     r = radius
     parts = {
@@ -128,7 +135,7 @@ def P(*v):
 W = (255, 255, 255, 255)
 
 
-def draw_icon(name):
+def draw_icon(name, size=32):
     color = CAT_COLORS.get(name, SERVICE_COLOR)
     if name == "warning":
         color = WARN_COLOR
@@ -192,12 +199,23 @@ def draw_icon(name):
         d.arc(P(11, 7, 21, 17), 180, 90, fill=W, width=lw)
         d.line(P(16, 17, 16, 20), fill=W, width=lw)
         d.rectangle(P(15, 23, 17, 25), fill=W)
-    return img.resize((32, 32), Image.LANCZOS)
+    return img.resize((size, size), Image.LANCZOS)
 
 
 ICONS = ["windows", "winpe", "linux", "rescue", "diagnostics", "virtualization",
          "other", "image", "search", "sort", "timer", "info", "firmware",
          "reboot", "poweroff", "warning", "help"]
+
+
+# Interface scales: factor and the pixel sizes ui.cfg uses for logo and icons.
+SCALES = {1: (1.0, 64, 28), 2: (1.35, 86, 38), 3: (1.8, 115, 50), 4: (2.5, 160, 70)}
+
+ACCENT_FILL = (37, 99, 235, 255)      # selected item
+ACCENT_EDGE = (29, 78, 216, 255)
+PANEL_FILL = (255, 255, 255, 240)
+PANEL_EDGE = (209, 213, 219, 255)
+TRACK = (229, 231, 235, 255)
+THUMB = (156, 163, 175, 255)
 
 
 def main():
@@ -206,12 +224,20 @@ def main():
     out = sys.argv[1]
     background(out)
     logo(out)
-    nine_slice(out, "select", 24, 8, (59, 130, 246, 70), border=(96, 165, 250, 200))
-    nine_slice(out, "panel", 24, 10, (20, 24, 32, 200), border=(38, 44, 56, 255))
-    nine_slice(out, "scroll", 8, 2, (31, 36, 48, 255))
-    nine_slice(out, "thumb", 8, 2, (96, 105, 122, 255))
     for name in ICONS:
         save(draw_icon(name), os.path.join(out, "icons", f"{name}.png"))
+    for n, (f, logo_px, icon_px) in SCALES.items():
+        r = lambda v: max(1, round(v * f))  # noqa: E731
+        logo(out, logo_px, f"logo{n}.png")
+        nine_slice(out, f"select{n}", r(24), r(8), ACCENT_FILL, border=ACCENT_EDGE)
+        nine_slice(out, f"panel{n}", r(24), r(10), PANEL_FILL, border=PANEL_EDGE)
+        # frame around the text window (messages, F5, command line): the same
+        # white card as the menu panel, its border is the text padding.
+        nine_slice(out, f"tbox{n}", r(48), r(16), (255, 255, 255, 255), border=PANEL_EDGE)
+        nine_slice(out, f"scroll{n}", r(8), r(2), TRACK)
+        nine_slice(out, f"thumb{n}", r(8), r(2), THUMB)
+        for name in ICONS:
+            save(draw_icon(name, icon_px), os.path.join(out, f"icons{n}", f"{name}.png"))
     print(f"theme assets written to {out}")
 
 

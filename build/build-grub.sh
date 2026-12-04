@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build GRUB 2.12 from the pinned upstream tarball together with the mbusb
+# Build GRUB (version pinned in third_party/sources.lock) from the upstream tarball together with the mbusb
 # module, for x86_64-efi and i386-pc. Result:
 #   $OUT/grub/x86_64-efi/   modules (*.mod, *.lst) incl. mbusb.mod
 #   $OUT/grub/i386-pc/      modules, boot.img, incl. mbusb.mod
@@ -18,17 +18,27 @@ JOBS=${JOBS:-$(nproc)}
 
 MBUSB_CACHE=$CACHE "$root/third_party/fetch.sh"
 
-src=$WORK/grub-2.12
+ver=$(awk '$1=="grub"{print $2}' "$root/third_party/sources.lock")
+src=$WORK/grub-$ver
 rm -rf "$src" "$WORK/build-efi" "$WORK/build-pc" "$OUT/grub"
 mkdir -p "$WORK"
-tar -C "$WORK" -xf "$CACHE/grub-2.12.tar.xz"
+tar -C "$WORK" -xf "$CACHE/grub-$ver.tar.xz"
 
-# Upstream 2.12 tarball omits grub-core/extra_deps.lst (fixed after release by
-# commit "grub-core/Makefile.am: Add extra_deps.lst to EXTRA_DIST"). Its
-# content in the release branch is a single line:
-echo "depends bli part_gpt" > "$src/grub-core/extra_deps.lst"
+if [ "$ver" = 2.12 ]; then
+	# Upstream 2.12 tarball omits grub-core/extra_deps.lst (fixed after
+	# release by commit "grub-core/Makefile.am: Add extra_deps.lst to
+	# EXTRA_DIST"). Its content in the release branch is a single line:
+	echo "depends bli part_gpt" > "$src/grub-core/extra_deps.lst"
+fi
 
-# Add the mbusb module (sources are copied, GRUB itself is not patched).
+# Patches to GRUB itself (boot/grub-patches/*.patch, each documented in its
+# header), applied in name order.
+for p in "$root"/boot/grub-patches/*.patch; do
+	[ -f "$p" ] || continue
+	patch -d "$src" -p1 --quiet < "$p" || { echo "patch failed: $p" >&2; exit 1; }
+done
+
+# Add the mbusb module (sources are copied into the GRUB tree).
 cp -r "$root/boot/grub-module/mbusb" "$src/grub-core/mbusb"
 cat >> "$src/grub-core/Makefile.core.def" <<'EOF'
 

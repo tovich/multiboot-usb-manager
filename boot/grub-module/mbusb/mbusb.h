@@ -102,6 +102,8 @@ grub_err_t mbusb_cmd_menu_impl (int argc, char **args, struct mbusb_buf *out);
 
 /* ---- system information (sysinfo.c) ---- */
 grub_err_t mbusb_cmd_sysinfo_impl (int argc, char **args);
+grub_err_t mbusb_cmd_screen_impl (void);
+grub_err_t mbusb_cmd_palette_impl (int argc, char **args);
 
 /* ---- physical location of a file (extents.c) ---- */
 void mbusb_extents_set_output (struct mbusb_buf *b);

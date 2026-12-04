@@ -141,7 +141,7 @@ class Settings:
     source: str = "missing"  # "file", "bak", "missing" or "damaged"
 
     DEFAULTS = {"language": "ru", "timeout": "10", "sort": "name", "remember_last": "yes",
-                "resolution": "1024x768,auto", "graphics": "yes",
+                "resolution": "auto", "graphics": "yes",
                 "extensions": DEFAULT_EXTENSIONS, "scan_depth": str(DEFAULT_DEPTH),
                 "serial": "no"}
     SECTIONS = {"language": "menu", "timeout": "menu", "sort": "menu", "remember_last": "menu",
@@ -150,6 +150,9 @@ class Settings:
 
     def get(self, key: str) -> str:
         return self.values.get(key, self.DEFAULTS.get(key, ""))
+
+
+LEGACY_RESOLUTION = "1024x768,auto"  # default of 0.1.x, now "auto"
 
 
 def read_settings(root: str) -> Settings:
@@ -163,6 +166,8 @@ def read_settings(root: str) -> Settings:
     for _, items in sections:
         for k, v in items:
             s.values[k.lower()] = v
+    if s.values.get("resolution", "").replace(" ", "") == LEGACY_RESOLUTION:
+        s.values["resolution"] = "auto"
     return s
 
 

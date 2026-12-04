@@ -381,3 +381,17 @@ def test_settings_roundtrip(tmp_path):
     I.write_settings(r, s)
     s2 = I.read_settings(r)
     assert s2.get("timeout") == "0" and s2.get("language") == "en" and s2.source == "file"
+
+
+def test_legacy_resolution_read_as_auto(tmp_path):
+    # 0.1.x wrote its default "1024x768,auto" into every settings.ini; the
+    # laptop screen then stretched the menu. It is now read as "auto".
+    root = str(tmp_path)
+    s = I.Settings()
+    s.values["resolution"] = "1024x768,auto"
+    I.write_settings(root, s)
+    assert I.read_settings(root).get("resolution") == "auto"
+    s.values["resolution"] = "1920x1080,auto"  # chosen by the user: kept
+    I.write_settings(root, s)
+    assert I.read_settings(root).get("resolution") == "1920x1080,auto"
+    assert I.read_settings(str(tmp_path / "none")).get("resolution") == "auto"

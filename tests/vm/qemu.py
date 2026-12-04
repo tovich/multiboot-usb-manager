@@ -9,6 +9,7 @@ into qemu-system-x86. USB: qemu-xhci (USB 3) or usb-ehci (USB 2).
 from __future__ import annotations
 
 import os
+import sys
 import shutil
 import socket
 import subprocess
@@ -35,6 +36,37 @@ class VM:
         self.proc: subprocess.Popen | None = None
         self.shots = 0
 
+    fw_resolution: tuple[int, int] | None = None
+
+    @staticmethod
+    def _set_fw_resolution(vars_fd: str, w: int, h: int) -> None:
+        """OVMF "PlatformConfig" (OvmfPkg/PlatformDxe): the GOP mode the
+        firmware sets up itself, as a laptop firmware uses the panel's
+        native mode. Needs virt-fw-vars (pip package virt-firmware)."""
+        import json
+        import struct
+        import tempfile
+        tool = shutil.which("virt-fw-vars") or os.path.join(
+            os.path.dirname(sys.executable), "virt-fw-vars")
+        var = {"version": 2, "variables": [{
+            "name": "PlatformConfig", "guid": "7235c51c-0c80-4cab-87ac-3b084a6304b1",
+            "attr": 3, "data": struct.pack("<II", w, h).hex()}]}
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+            json.dump(var, f)
+        try:
+            subprocess.run([tool, "-i", vars_fd, "-o", vars_fd + ".new", "--set-json", f.name],
+                           check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            os.replace(vars_fd + ".new", vars_fd)
+        finally:
+            os.remove(f.name)
+
+    def _vga_args(self) -> list[str]:
+        # "VGA,xres=1920,yres=1080" (a -device spec): a std VGA whose EDID
+        # reports this native mode, like a laptop panel.
+        if "," in self.vga:
+            return ["-vga", "none", "-device", self.vga + ",edid=on"]
+        return ["-vga", self.vga]
+
     def cmdline(self) -> list[str]:
         accel = "kvm" if os.path.exists("/dev/kvm") else "tcg"
         cmd = ["qemu-system-x86_64", "-machine", "q35", "-accel", accel,
@@ -42,12 +74,14 @@ class VM:
                # POPCNT and SSE4.2, which the default "qemu64" model lacks.
                "-cpu", os.environ.get("MBUSB_CPU", "host" if accel == "kvm" else "max"),
                "-m", str(self.memory), "-smp", "2",
-               "-display", "none", "-vga", self.vga, "-nic", "none",
+               "-display", "none", *self._vga_args(), "-nic", "none",
                "-serial", f"file:{self.serial}",
                "-monitor", f"unix:{self.monsock},server,nowait"]
         if self.firmware == "uefi":
             vars_copy = os.path.join(self.workdir, f"{self.name}.vars.fd")
             shutil.copyfile(OVMF_VARS, vars_copy)
+            if self.fw_resolution:
+                self._set_fw_resolution(vars_copy, *self.fw_resolution)
             cmd += ["-drive", f"if=pflash,format=raw,readonly=on,file={OVMF_CODE}",
                     "-drive", f"if=pflash,format=raw,file={vars_copy}"]
         if self.usb == "xhci":

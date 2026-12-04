@@ -10,6 +10,18 @@
  *   $mbusb_sys_usb       "USB 2.0" / "USB 3.x" from the device descriptor bcdUSB
  *                        (what the stick supports, not the negotiated link)
  *
+ * mbusb_screen  (after "terminal_output gfxterm")
+ *   $mbusb_screen_w, $mbusb_screen_h  size of the active video mode in pixels
+ *   $mbusb_scale         1..4: interface scale for the theme, by screen height
+ *                        (<900: 1, <1300: 2, <2000: 3, otherwise 4)
+ *   Fails (and sets nothing) when no video mode is active.
+ *
+ * mbusb_palette INDEX #RRGGBB  (after "terminal_output gfxterm")
+ *   Change one of the 16 terminal colours of the active video mode. gfxterm
+ *   prints ordinary text (echo, errors, the command line) in its fixed
+ *   "standard" colour, light-gray (7), which color_normal does not change;
+ *   on the light theme it is remapped to a dark gray.
+ *
  * Copyright (C) 2026 MultiBoot USB Manager contributors
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -20,6 +32,7 @@
 #include <grub/disk.h>
 #include <grub/memory.h>
 #include <grub/charset.h>
+#include <grub/video.h>
 #include "mbusb.h"
 
 #ifdef GRUB_MACHINE_EFI
@@ -210,4 +223,53 @@ mbusb_cmd_sysinfo_impl (int argc, char **args)
       grub_errno = GRUB_ERR_NONE;
     }
   return GRUB_ERR_NONE;
+}
+
+grub_err_t
+mbusb_cmd_screen_impl (void)
+{
+  struct grub_video_mode_info info;
+  char buf[16];
+  const char *scale;
+
+  if (grub_video_get_info (&info) != GRUB_ERR_NONE)
+    return grub_errno;
+  if (info.width == 0 || info.height == 0)
+    return grub_error (GRUB_ERR_BAD_DEVICE, "no video mode");
+  grub_snprintf (buf, sizeof (buf), "%u", info.width);
+  grub_env_set ("mbusb_screen_w", buf);
+  grub_snprintf (buf, sizeof (buf), "%u", info.height);
+  grub_env_set ("mbusb_screen_h", buf);
+  if (info.height < 900)
+    scale = "1";
+  else if (info.height < 1300)
+    scale = "2";
+  else if (info.height < 2000)
+    scale = "3";
+  else
+    scale = "4";
+  grub_env_set ("mbusb_scale", scale);
+  return GRUB_ERR_NONE;
+}
+
+grub_err_t
+mbusb_cmd_palette_impl (int argc, char **args)
+{
+  struct grub_video_palette_data c;
+  unsigned long idx, rgb;
+  const char *end;
+
+  if (argc != 2 || args[1][0] != '#' || grub_strlen (args[1]) != 7)
+    return grub_error (GRUB_ERR_BAD_ARGUMENT, "usage: mbusb_palette INDEX #RRGGBB");
+  idx = grub_strtoul (args[0], &end, 10);
+  if (*end || idx > 15)
+    return grub_error (GRUB_ERR_BAD_ARGUMENT, "colour index must be 0..15");
+  rgb = grub_strtoul (args[1] + 1, &end, 16);
+  if (*end)
+    return grub_error (GRUB_ERR_BAD_ARGUMENT, "colour must be #RRGGBB");
+  c.r = (rgb >> 16) & 0xff;
+  c.g = (rgb >> 8) & 0xff;
+  c.b = rgb & 0xff;
+  c.a = 0xff;
+  return grub_video_set_palette (idx, 1, &c);
 }

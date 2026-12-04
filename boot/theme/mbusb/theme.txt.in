@@ -1,56 +1,50 @@
-# MultiBoot USB Manager — тема gfxmenu (шаблон).
+# MultiBoot USB Manager — тема gfxmenu (шаблон), светлая.
 # ${имя} заменяет команда mbusb_template значением переменной GRUB "имя".
 # Пути абсолютные: готовая тема лежит в (proc), а не рядом с картинками.
+# Размеры шрифтов и элементов зависят от разрешения экрана: переменные
+# mbusb_fs_* и mbusb_px_* задаёт boot/grub/lib/ui.cfg по $mbusb_scale.
 
 title-text: ""
 desktop-image: "${mbusb_bg}"
 desktop-image-scale-method: "stretch"
-desktop-color: "#0f1115"
-terminal-font: "DejaVu Sans Mono Regular 16"
-terminal-left: "6%"
-terminal-top: "16%"
-terminal-width: "88%"
-terminal-height: "72%"
-terminal-border: "0"
-message-font: "DejaVu Sans Regular 16"
-message-color: "#e6e8eb"
-message-bg-color: "#0f1115"
+desktop-color: "#eef1f5"
+terminal-font: "DejaVu Sans Mono Regular ${mbusb_fs_text}"
+terminal-left: "6%+${mbusb_px_tborder}"
+terminal-top: "17%+${mbusb_px_tborder}"
+terminal-width: "88%-${mbusb_px_tborder2}"
+terminal-height: "68%-${mbusb_px_tborder2}"
+terminal-border: "${mbusb_px_tborder}"
+terminal-box: "${mbusb_theme_dir}/tbox${mbusb_scale}_*.png"
+message-font: "DejaVu Sans Regular ${mbusb_fs_text}"
+message-color: "#1f2937"
+message-bg-color: "#eef1f5"
 
 + image {
     left = 6%
     top = 4%
+    width = ${mbusb_px_logo}
+    height = ${mbusb_px_logo}
     file = "${mbusb_logo}"
 }
 
 + label {
-    left = 6%+80
-    top = 4%+2
+    left = 6%+${mbusb_px_logo_gap}
+    top = 4%+${mbusb_px_title_top}
     width = 60%
-    height = 36
+    height = ${mbusb_px_title_h}
     text = "MultiBoot USB Manager"
-    font = "DejaVu Sans Bold 28"
-    color = "#f1f3f5"
+    font = "DejaVu Sans Bold ${mbusb_fs_title}"
+    color = "#111827"
 }
 
 + label {
-    left = 6%+82
-    top = 4%+42
-    width = 50%
-    height = 22
-    text = "v${mbusb_version}"
-    font = "DejaVu Sans Regular 14"
-    color = "#7d8696"
-}
-
-+ label {
-    left = 30%
-    top = 4%+44
-    width = 64%
-    height = 22
-    align = "right"
-    text = "${mbusb_hdr}"
-    font = "DejaVu Sans Regular 14"
-    color = "#9aa3b2"
+    left = 6%+${mbusb_px_logo_gap}
+    top = 4%+${mbusb_px_sub_top}
+    width = 88%-${mbusb_px_logo_gap}
+    height = ${mbusb_px_line}
+    text = "v${mbusb_version}   ·   ${mbusb_hdr}"
+    font = "DejaVu Sans Regular ${mbusb_fs_small}"
+    color = "#4b5563"
 }
 
 + boot_menu {
@@ -58,22 +52,22 @@ message-bg-color: "#0f1115"
     top = 17%
     width = 88%
     height = 68%
-    item_font = "DejaVu Sans Regular 18"
-    selected_item_font = "DejaVu Sans Bold 18"
-    item_color = "#c3c9d3"
+    item_font = "DejaVu Sans Regular ${mbusb_fs_item}"
+    selected_item_font = "DejaVu Sans Bold ${mbusb_fs_item}"
+    item_color = "#1f2937"
     selected_item_color = "#ffffff"
-    icon_width = 28
-    icon_height = 28
-    item_icon_space = 14
-    item_height = 34
-    item_padding = 6
-    item_spacing = 14
-    selected_item_pixmap_style = "${mbusb_theme_dir}/select_*.png"
-    menu_pixmap_style = "${mbusb_theme_dir}/panel_*.png"
+    icon_width = ${mbusb_px_icon}
+    icon_height = ${mbusb_px_icon}
+    item_icon_space = ${mbusb_px_icon_space}
+    item_height = ${mbusb_px_item_h}
+    item_padding = ${mbusb_px_item_pad}
+    item_spacing = ${mbusb_px_item_space}
+    selected_item_pixmap_style = "${mbusb_theme_dir}/select${mbusb_scale}_*.png"
+    menu_pixmap_style = "${mbusb_theme_dir}/panel${mbusb_scale}_*.png"
     scrollbar = true
-    scrollbar_width = 10
-    scrollbar_frame = "${mbusb_theme_dir}/scroll_*.png"
-    scrollbar_thumb = "${mbusb_theme_dir}/thumb_*.png"
+    scrollbar_width = ${mbusb_px_scroll}
+    scrollbar_frame = "${mbusb_theme_dir}/scroll${mbusb_scale}_*.png"
+    scrollbar_thumb = "${mbusb_theme_dir}/thumb${mbusb_scale}_*.png"
 }
 
 + label {
@@ -81,20 +75,20 @@ message-bg-color: "#0f1115"
     left = 6%
     top = 88%
     width = 88%
-    height = 22
+    height = ${mbusb_px_line}
     align = "center"
     text = "${mbusb_timeout_text}"
-    font = "DejaVu Sans Regular 16"
-    color = "#60a5fa"
+    font = "DejaVu Sans Regular ${mbusb_fs_text}"
+    color = "#1d4ed8"
 }
 
 + label {
     left = 6%
     top = 94%
     width = 88%
-    height = 22
+    height = ${mbusb_px_line}
     align = "center"
     text = "${mbusb_hint}"
-    font = "DejaVu Sans Regular 14"
-    color = "#6b7383"
+    font = "DejaVu Sans Regular ${mbusb_fs_small}"
+    color = "#4b5563"
 }

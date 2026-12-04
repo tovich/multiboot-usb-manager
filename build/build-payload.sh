@@ -55,12 +55,21 @@ ranges="0x20-0x7E,0xA0-0x17F,0x400-0x45F,0x2010-0x2027,0x2030-0x203A,0x2190-0x21
 mkfont() { # name ttf size
 	"$G/tools/grub-mkfont" -r "$ranges" -s "$3" -o "$P/esp/boot/grub/fonts/$1.pf2" "$FONTDIR/$2"
 }
-mkfont dejavu-sans-14 DejaVuSans.ttf 14
-mkfont dejavu-sans-16 DejaVuSans.ttf 16
-mkfont dejavu-sans-18 DejaVuSans.ttf 18
-mkfont dejavu-sans-bold-18 DejaVuSans-Bold.ttf 18
-mkfont dejavu-sans-bold-28 DejaVuSans-Bold.ttf 28
-mkfont dejavu-sans-mono-16 DejaVuSansMono.ttf 16
+# One font set per interface scale (boot/grub/lib/ui.cfg, mbusb_screen):
+#   scale  small text item title  (item and title also bold; text also mono)
+#   1      14    16   18   28
+#   2      19    22   24   38
+#   3      25    29   32   50
+#   4      35    40   45   70
+for sizes in "14 16 18 28" "19 22 24 38" "25 29 32 50" "35 40 45 70"; do
+	set -- $sizes
+	mkfont "dejavu-sans-$1" DejaVuSans.ttf "$1"
+	mkfont "dejavu-sans-$2" DejaVuSans.ttf "$2"
+	mkfont "dejavu-sans-$3" DejaVuSans.ttf "$3"
+	mkfont "dejavu-sans-bold-$3" DejaVuSans-Bold.ttf "$3"
+	mkfont "dejavu-sans-bold-$4" DejaVuSans-Bold.ttf "$4"
+	mkfont "dejavu-sans-mono-$2" DejaVuSansMono.ttf "$2"
+done
 
 # --- scripts, profiles, theme ---
 sed "s/@MBUSB_VERSION@/$VERSION/" "$root/boot/grub/grub.cfg" > "$P/esp/boot/grub/grub.cfg"
