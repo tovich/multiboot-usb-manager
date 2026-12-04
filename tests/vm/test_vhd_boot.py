@@ -4,7 +4,8 @@ tests/windows/test-vhd.ps1) in QEMU: proves that what Windows wrote boots.
 
 Usage: test_vhd_boot.py DIR_WITH_VHDS
 For every mbusb-*.vhd: convert to raw (qemu-img, format "vpc"), start
-/ISO/Diagnostics/memtest.iso from the GRUB command line in UEFI and BIOS.
+/ISO/Diagnostics/memtest.iso from the GRUB command line in UEFI and BIOS;
+with Secure Boot (uefi-sb) the menu must refuse the unsigned Memtest86+.
 """
 
 from __future__ import annotations
@@ -29,7 +30,7 @@ def main() -> int:
         raw = os.path.join(test_iso.OUT, "vhd-boot", name + ".img")
         os.makedirs(os.path.dirname(raw), exist_ok=True)
         subprocess.run(["qemu-img", "convert", "-f", "vpc", "-O", "raw", vhd, raw], check=True)
-        for fw in ("uefi", "bios"):
+        for fw in ("uefi", "bios", "uefi-sb"):
             r = test_iso.run(case, fw, name, prebuilt=(raw, "/ISO/Diagnostics/memtest.iso"),
                              tag=f"windows-{name}-{fw}")
             results.append((f"windows-{name}-{fw}", r["passed"]))

@@ -42,7 +42,11 @@ make test-iso   # tests/vm/test_iso.py: загрузка настоящих ISO 
 2. Накладывает патчи `boot/grub-patches/*.patch` (назначение каждого описано
    в его заголовке и в `docs/SECURE-BOOT.md`):
    `0001` — шрифты из встроенного memdisk при Secure Boot,
-   `0002` — файловые системы UDF и NTFS при Secure Boot.
+   `0002` — файловые системы UDF и NTFS при Secure Boot,
+   `0003` — `initrd16` возвращает ошибку, если initrd не помещается в память
+   (в 2.14 команда сообщала об успехе без initrd),
+   `0004` — NTFS: чтение коротких нерезидентных файлов (в 2.14 ошибка
+   «run offset out of range», например для `settings.ini`, записанного Windows).
 3. Копирует `boot/grub-module/mbusb` в `grub-core/mbusb` и добавляет одну запись
    `module = { name = mbusb; … }` в `grub-core/Makefile.core.def`.
 4. `./autogen.sh`, затем две сборки вне дерева исходников:

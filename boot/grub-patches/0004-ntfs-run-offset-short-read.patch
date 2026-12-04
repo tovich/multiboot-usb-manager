@@ -1,0 +1,44 @@
+MultiBoot USB Manager: NTFS, fix "run offset out of range" on short reads.
+
+GRUB 2.14 (fs/ntfs.c, read_data) checks the run list offset of a
+non-resident attribute against PA + LEN, where LEN is the number of bytes
+the caller wants to read, not the size of the attribute. Every read
+shorter than the run list offset (0x40 or 0x48 bytes) from a
+non-resident file therefore fails with "run offset out of range".
+
+Found with a drive the Windows program prepared: Windows stores the
+40-byte multiboot/config/settings.ini non-resident, GRUB could not read
+it, the menu fell back to its defaults (10 s timer, no serial console).
+Reproduced with grub-fstest on the partition image.
+
+This patch checks the offset against the attribute record length (offset
+4 of the attribute header) and keeps the check against the end of the
+buffer.
+
+Files: grub-core/fs/ntfs.c
+diff -ru a/grub-core/fs/ntfs.c b/grub-core/fs/ntfs.c
+--- a/grub-core/fs/ntfs.c	2026-12-04 23:11:36.730121724 +0300
++++ b/grub-core/fs/ntfs.c	2026-12-04 23:11:36.758122222 +0300
+@@ -683,7 +683,6 @@
+ 	   grub_disk_read_hook_t read_hook, void *read_hook_data)
+ {
+   struct grub_ntfs_rlst cc, *ctx;
+-  grub_uint8_t *end_ptr = (pa + len);
+   grub_uint16_t run_offset;
+ 
+   if (len == 0)
+@@ -717,8 +716,13 @@
+       return 0;
+     }
+ 
++  /* MultiBoot USB Manager: the run list must lie inside this attribute
++     record (length at offset 4) and inside the buffer.  GRUB 2.14 compared
++     it with PA + LEN, the length of the requested read, so every read
++     shorter than the run list offset (about 64 bytes) of a non-resident
++     file failed.  */
+   run_offset = u16at (pa, 0x20);
+-  if ((run_offset + pa) >= end_ptr || ((run_offset + pa) >= (at->end)))
++  if (run_offset >= u32at (pa, 4) || ((run_offset + pa) >= (at->end)))
+       return grub_error (GRUB_ERR_BAD_FS, "run offset out of range");
+ 
+   ctx->cur_run = pa + run_offset;

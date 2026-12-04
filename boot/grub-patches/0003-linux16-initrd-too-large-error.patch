@@ -1,0 +1,35 @@
+MultiBoot USB Manager: initrd16 must fail when the initrd does not fit.
+
+In GRUB 2.14 grub_cmd_initrd() of the i386-pc linux16 loader jumps to
+"fail" when grub_relocator_alloc_chunk_align_safe() fails, and "fail"
+returns grub_errno. The _safe wrapper returns GRUB_ERR_OUT_OF_RANGE
+without setting grub_errno when the initrd is larger than the space
+below the initrd address limit, so initrd16 returns success, the kernel
+starts with no initrd. GRUB 2.12 returned the error code directly.
+
+The menu relies on this error: in BIOS mode a Windows PE boot.wim larger
+than the space below 896 MiB must show a message (boot.wim too large for
+BIOS, use UEFI), not start wimboot without its files ("FATAL: no
+bootmgr.exe"). This patch sets grub_errno when the allocator did not.
+
+Files: grub-core/loader/i386/pc/linux.c
+diff -ru a/grub-core/loader/i386/pc/linux.c b/grub-core/loader/i386/pc/linux.c
+--- a/grub-core/loader/i386/pc/linux.c	2026-12-04 22:55:17.889343379 +0300
++++ b/grub-core/loader/i386/pc/linux.c	2026-12-04 22:55:17.917343353 +0300
+@@ -457,7 +457,15 @@
+     err = grub_relocator_alloc_chunk_align_safe (relocator, &ch, addr_min, addr_max, size,
+ 						 0x1000, GRUB_RELOCATOR_PREFERENCE_HIGH, 0);
+     if (err)
+-      goto fail;
++      {
++	/* MultiBoot USB Manager: the allocator can fail without setting
++	   grub_errno (GRUB_ERR_OUT_OF_RANGE from the _safe wrapper); make
++	   the command fail instead of returning success with no initrd.  */
++	if (grub_errno == GRUB_ERR_NONE)
++	  grub_error (err, N_("not enough memory below %lu MiB for the initrd"),
++		      (unsigned long) ((addr_max + 0x10000) >> 20));
++	goto fail;
++      }
+     initrd_chunk = get_virtual_current_address (ch);
+     initrd_addr = get_physical_target_address (ch);
+   }
