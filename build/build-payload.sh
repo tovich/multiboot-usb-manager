@@ -154,7 +154,7 @@ fi
 cp "$OUT/windows/mbusb-pe.exe" \
    "$root/boot/windows/winpeshl.ini" "$root/boot/windows/mbusb.ini.in" "$P/esp/multiboot/windows/"
 mkdir -p "$P/esp/multiboot/linux"
-cp "$root"/boot/linux/debian-installer-init "$P/esp/multiboot/linux/"
+cp "$root"/boot/linux/debian-installer-init "$root"/boot/linux/proxmox-init "$P/esp/multiboot/linux/"
 # M3 helper: static, so it runs in any initramfs. Reproducible: no paths or
 # build ids in the binary.
 ${CC:-gcc} -static -Os -s -Wall -Wextra -Werror -Wl,--build-id=none \

@@ -19,6 +19,8 @@ $common = @('--noconfirm', '--clean', '--onefile', '--uac-admin',
   '--paths', (Join-Path $root 'manager'),
   '--add-data', "$Payload;.",
   '--add-data', "$(Join-Path $Work 'mbusb.png');.",
+  # pictures of the Secure Boot first-boot guide (gui/sbguide.py)
+  '--add-data', "$(Join-Path $root 'manager\mbusb_manager\gui\sbguide');mbusb_manager\gui\sbguide",
   '--icon', (Join-Path $Work 'mbusb.ico'),
   '--distpath', (Join-Path $Work 'dist'), '--workpath', (Join-Path $Work 'pyi'),
   '--specpath', (Join-Path $Work 'pyi'),

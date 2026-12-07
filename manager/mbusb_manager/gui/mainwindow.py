@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import os
+import time
 import subprocess
 import sys
 
@@ -11,7 +12,7 @@ from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices, QFont
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QFormLayout,
                                QHBoxLayout, QHeaderView, QLabel, QMainWindow, QMessageBox,
-                               QPlainTextEdit, QProgressBar, QPushButton, QSizePolicy, QSpinBox,
+                               QFrame, QPlainTextEdit, QProgressBar, QPushButton, QSizePolicy, QSpinBox,
                                QTableWidget,
                                QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
 
@@ -19,6 +20,7 @@ from .. import __version__
 from ..core import drive, images as I, payload as payload_mod, safety
 from ..platform import get_backend, payload_path
 from . import worker
+from .sbguide import SecureBootGuide
 from .dialogs import ImageDialog, PrepareDialog, disk_details_html, fmt_size
 
 M3_MAX_EXTENTS = 8192
@@ -29,6 +31,36 @@ def log_file() -> str:
     d = os.path.join(base, "MultiBootUSB")
     os.makedirs(d, exist_ok=True)
     return os.path.join(d, "manager.log")
+
+
+def fmt_duration(sec: float) -> str:
+    sec = int(sec + 0.5)
+    h, rem = divmod(sec, 3600)
+    m, s_ = divmod(rem, 60)
+    return f"{h}:{m:02d}:{s_:02d}" if h else f"{m}:{s_:02d}"
+
+
+class ProgressRate:
+    """Speed over the last few seconds and the time left."""
+
+    WINDOW = 5.0
+
+    def __init__(self, clock=time.monotonic):
+        self.clock = clock
+        self.samples: list[tuple[float, int]] = []
+
+    def update(self, done: int, total: int) -> tuple[float | None, float | None]:
+        now = self.clock()
+        if self.samples and done < self.samples[-1][1]:
+            self.samples.clear()  # a new pass (e.g. the check after a copy)
+        self.samples.append((now, done))
+        while len(self.samples) > 2 and now - self.samples[0][0] > self.WINDOW:
+            self.samples.pop(0)
+        t0, d0 = self.samples[0]
+        if now - t0 < 0.5 or done <= d0:
+            return None, None
+        rate = (done - d0) / (now - t0)
+        return rate, (total - done) / rate
 
 
 class MainWindow(QMainWindow):
@@ -83,7 +115,10 @@ class MainWindow(QMainWindow):
         self.btn_check.clicked.connect(self.on_check)
         self.btn_open = QPushButton("Открыть в Проводнике")
         self.btn_open.clicked.connect(self.on_open)
-        for b in (self.btn_prepare, self.btn_update, self.btn_check, self.btn_open):
+        self.btn_sb = QPushButton("Secure Boot: первая загрузка…")
+        self.btn_sb.setToolTip("Пошагово: как добавить ключ флешки в MokManager")
+        self.btn_sb.clicked.connect(self.on_sb_guide)
+        for b in (self.btn_prepare, self.btn_update, self.btn_check, self.btn_open, self.btn_sb):
             acts.addWidget(b)
         acts.addStretch(1)
         v.addLayout(acts)
@@ -156,24 +191,38 @@ class MainWindow(QMainWindow):
         self.logview.setFont(QFont("Consolas", 9))
         self.tabs.addTab(self.logview, "Журнал")
 
-        bottom = QHBoxLayout()
-        self.status = QLabel("Готово")
-        # A long status text is cut off (full text in the tooltip) instead of
-        # squeezing the progress bar.
-        self.status.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        bottom.addWidget(self.status, 1)
+        # Progress panel of a long operation (copy, write, check): what is
+        # being done, a full-width bar with percent, size, speed, time left.
+        self.progress_panel = QFrame()
+        self.progress_panel.setFrameShape(QFrame.StyledPanel)
+        pv = QVBoxLayout(self.progress_panel)
+        self.progress_title = QLabel()
+        f = self.progress_title.font()
+        f.setBold(True)
+        self.progress_title.setFont(f)
+        self.progress_title.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        pv.addWidget(self.progress_title)
         self.progress = QProgressBar()
         self.progress.setAlignment(Qt.AlignCenter)
-        # Wide enough for the longest text, e.g. "999.9 ГБ из 999.9 ГБ".
-        need = self.progress.fontMetrics().horizontalAdvance("9999.9 МБ из 9999.9 МБ") + 48
-        self.progress.setMinimumWidth(need)
-        self.progress.setMaximumWidth(max(360, need))
-        self.progress.setVisible(False)
-        bottom.addWidget(self.progress)
+        self.progress.setMinimumHeight(26)
+        pv.addWidget(self.progress)
+        prow = QHBoxLayout()
+        self.progress_detail = QLabel()
+        self.progress_detail.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        prow.addWidget(self.progress_detail, 1)
         self.btn_cancel = QPushButton("Отмена")
         self.btn_cancel.setVisible(False)
         self.btn_cancel.clicked.connect(self.on_cancel)
-        bottom.addWidget(self.btn_cancel)
+        prow.addWidget(self.btn_cancel)
+        pv.addLayout(prow)
+        self.progress_panel.setVisible(False)
+        v.addWidget(self.progress_panel)
+
+        bottom = QHBoxLayout()
+        self.status = QLabel("Готово")
+        # A long status text is cut off (full text in the tooltip).
+        self.status.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        bottom.addWidget(self.status, 1)
         v.addLayout(bottom)
 
         self.log(f"MultiBoot USB Manager {__version__}, бэкенд {self.backend.name}")
@@ -232,25 +281,46 @@ class MainWindow(QMainWindow):
         self._task_title, self._task_done = title, on_done
         self._set_status(title + "…")
         self.log(title)
-        self.progress.setVisible(True)
+        self._speed = ProgressRate()
+        self.progress_title.setText(title + "…")
+        self.progress_title.setToolTip(title)
+        self.progress_detail.setText("")
         self.progress.setRange(0, 0)
+        self.progress_panel.setVisible(True)
+        self.btn_cancel.setText("Отмена")
+        self.btn_cancel.setEnabled(True)
         self.btn_cancel.setVisible(cancellable)
         t.log.connect(self.log)
+        t.stage.connect(self._task_stage)
         t.progress.connect(self._task_progress)
         t.finished_ok.connect(self._task_ok)
         t.failed.connect(self._task_failed)
         self._set_enabled()
         self._thread = worker.start(self, t)
 
+    def _task_stage(self, text):
+        self.progress_title.setText(text)
+        self.progress_title.setToolTip(text)
+
     def _task_progress(self, done, total):
-        if total:
-            self.progress.setRange(0, 1000)
-            self.progress.setValue(int(done * 1000 / total))
-            self.progress.setFormat(f"{fmt_size(done)} из {fmt_size(total)}")
+        if not total:
+            return
+        self.progress.setRange(0, 1000)
+        self.progress.setValue(min(1000, int(done * 1000 / total)))
+        self.progress.setFormat(f"{done * 100 // total} %")
+        rate, left = self._speed.update(done, total)
+        parts = [f"{fmt_size(done)} из {fmt_size(total)}"]
+        if done >= total:
+            parts.append("завершение записи…")
+        elif rate:
+            parts.append(f"{fmt_size(int(rate))}/с")
+            if left is not None:
+                parts.append(f"осталось {fmt_duration(left)}")
+        self.progress_detail.setText("  ·  ".join(parts))
 
     def _task_finish(self):
         self.task = None
-        self.progress.setVisible(False)
+        self.progress_panel.setVisible(False)
         self.btn_cancel.setVisible(False)
         self._set_enabled()
 
@@ -274,9 +344,14 @@ class MainWindow(QMainWindow):
             self.error(title, msg)
         self.reload_drive()
 
+    def on_sb_guide(self, *_):
+        SecureBootGuide(self).exec()
+
     def on_cancel(self):
         if self.task:
             self.task.cancelled = True
+            self.btn_cancel.setEnabled(False)
+            self.btn_cancel.setText("Отменяется…")
             self.log("Отмена…")
 
     # ------------------------------------------------------------ disks
@@ -452,7 +527,8 @@ class MainWindow(QMainWindow):
             total = sum(os.path.getsize(f) for f, _ in plan)
             base = 0
             results = []
-            for f, rel in plan:
+            for n, (f, rel) in enumerate(plan, 1):
+                task.stage.emit(f"Копирование {n} из {len(plan)}: {os.path.basename(f)}")
                 task.log.emit(f"Копирование {f} → {rel}")
                 size = os.path.getsize(f)
                 sha = I.copy_image(f, root, rel, fs=fs,
@@ -513,7 +589,8 @@ class MainWindow(QMainWindow):
             out = []
             total = sum(i.size for i in sel)
             base = 0
-            for i in sel:
+            for n, i in enumerate(sel, 1):
+                task.stage.emit(f"Проверка SHA256 {n} из {len(sel)}: {os.path.basename(i.rel)}")
                 path = os.path.join(root, i.rel.lstrip("/"))
                 h = I.sha256_file(path, progress=lambda d, t, b=base: task.progress.emit(b + d, total),
                                   cancel=lambda: task.cancelled)
@@ -597,11 +674,12 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "Готово",
                                     f"Флешка подготовлена. Раздел с образами: {root}\n"
                                     f"Скопируйте ISO-файлы кнопкой «Добавить ISO…» или в Проводнике.\n\n"
-                                    f"Secure Boot отключать не нужно. При первой загрузке на "
-                                    f"компьютере с Secure Boot появится синий экран shim: OK, "
-                                    f"сразу любая клавиша, Enroll key from disk → MBUSB-EFI → "
-                                    f"ENROLL_THIS_KEY_IN_MOKMANAGER.cer → Continue → Yes → Reboot.")
+                                    f"Secure Boot отключать не нужно: при первой загрузке на "
+                                    f"компьютере с Secure Boot ключ флешки добавляется один раз. "
+                                    f"Сейчас покажу как (это окно открывается и кнопкой "
+                                    f"«Secure Boot: первая загрузка…»).")
             self.reload_drive()
+            self.on_sb_guide()
 
         self.run_task("Подготовка флешки", job, on_done=done)
 

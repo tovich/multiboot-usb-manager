@@ -13,6 +13,7 @@ CANCELLED = "Отменено"
 class Task(QObject):
     progress = Signal(object, object)  # done, total (bytes; may exceed 2**31)
     log = Signal(str)
+    stage = Signal(str)  # what is being done now, e.g. "Копирование 1 из 3: a.iso"
     finished_ok = Signal(object)
     failed = Signal(str)
 

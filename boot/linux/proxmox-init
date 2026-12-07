@@ -1,0 +1,59 @@
+#!/bin/sh
+# MultiBoot USB Manager — установщики Proxmox без копирования ISO в память
+# (метод M3l, docs/BOOT-METHODS.md).
+#
+# Запускается ядром раньше штатного /init (параметр rdinit=/mbusb/init).
+# GRUB положил в initramfs (через newc:):
+#   /mbusb/mbusb-init — помощник (boot/linux/mbusb-init.c)
+#   /mbusb/map.conf   — где ISO лежит на разделе флешки (одним куском)
+#
+# Штатный /init Proxmox ищет носитель только среди /sys/block/{hd,sr,sd,nvme}*
+# либо берёт ISO из файла /proxmox.iso внутри initrd (загрузка по сети):
+#     if [ -f $initrdisoimage ]; then ... mount -t iso9660 -o loop,ro ...
+# Скрипт:
+#   1. подключает ISO прямо с флешки как loop-устройство (без копирования),
+#      узел устройства — /mbusb/iso.dev;
+#   2. правит в памяти одну строку штатного /init: "-f" (обычный файл)
+#      -> "-f или -b" (блочное устройство) и делает /proxmox.iso узлом
+#      этого устройства. Сам ISO и файлы на флешке не меняются;
+#   3. если такой строки в /init нет (другая версия установщика), копирует
+#      ISO с устройства в /proxmox.iso — в память, как раньше (rootfstype=ramfs
+#      GRUB передаёт в обоих случаях).
+# Затем управление передаётся штатному /init.
+
+PATH=/sbin:/bin:/usr/sbin:/usr/bin
+export PATH
+
+say() { echo "MBUSB: $*" > /dev/console; }
+
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev 2>/dev/null
+
+CHECK='if \[ -f \$initrdisoimage \]; then'
+PATCHED='if [ -f $initrdisoimage ] || [ -b $initrdisoimage ]; then'
+
+if [ ! -x /mbusb/mbusb-init ] || [ ! -f /mbusb/map.conf ]; then
+	say "files from the boot menu are missing in the initramfs"
+elif ! /mbusb/mbusb-init --loop-node=/mbusb/iso.dev; then
+	say "the installer will report that no installation medium was found"
+	sleep 5
+elif grep -q "$CHECK" /init && sed -i "s/$CHECK/$PATCHED/" /init \
+		&& grep -qF "$PATCHED" /init; then
+	mv /mbusb/iso.dev /proxmox.iso
+	say "the installer reads the image from the drive (/proxmox.iso is the loop device)"
+else
+	say "unknown installer /init: copying the image into memory"
+	if cat /mbusb/iso.dev > /proxmox.iso; then
+		say "the image is in memory"
+	else
+		rm -f /proxmox.iso
+		say "copying the image failed; the installer will report a missing medium"
+		sleep 5
+	fi
+fi
+
+umount /dev 2>/dev/null
+umount /sys
+umount /proc
+exec /init "$@"

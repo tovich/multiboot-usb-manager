@@ -111,8 +111,19 @@ def main() -> int:
             return 1
         dialogs.PrepareDialog.exec = fake_exec
         mainwindow.PrepareDialog.exec = fake_exec
+        guides = []
+
+        def fake_guide(dlg):
+            # walk through every step: each picture must be there
+            for _ in range(8):
+                guides.append(dlg.pic.pixmap() is not None and not dlg.pic.pixmap().isNull())
+                dlg.btn_next.click()
+            return 1
+        mainwindow.SecureBootGuide.exec = fake_guide
         w.on_prepare()
         pump(app, w)
+        check("Secure Boot guide shown after prepare, 8 steps with pictures",
+              len(guides) == 8 and all(guides))
         errs = [x for x in answers if x[0] == "error"]
         check("prepare finished without errors", not errs)
         if errs:

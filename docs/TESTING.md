@@ -217,6 +217,22 @@ Proxmox в режиме `uefi-sb0` — совет «доверять ключа�
   отформатированной Windows).
 * Модульные тесты программы: 42 PASS.
 
+### Результаты версии 0.2.2 (07.12.2026): Debian и Proxmox без загрузки в память (M3l)
+
+| Образ | Режим | Результат |
+|---|---|---|
+| Debian netinst 13.8 | uefi:exfat, bios:exfat, uefi-sb:exfat | PASS, с флешки (M3l) |
+| Debian netinst 13.8 | uefi:ntfs, bios:ntfs (ISO в 2 кусках) | PASS, в память с объяснением (M3r) |
+| Debian netinst 13.8 | uefi:exfat --fragment | PASS, в память (M3r) |
+| Proxmox VE 9.3 | uefi:exfat, uefi-sb:exfat, bios:exfat | PASS, с флешки (M3l); в BIOS раньше был отказ |
+| Proxmox VE 9.3 | bios:ntfs (ISO в 2 кусках) | ожидаемый отказ «предел около 850 МБ» (PASS) |
+| Proxmox VE 9.3 | uefi:exfat --fragment (55 кусков) | PASS, в память (M3r) |
+| Программа, `test_gui_flow.py` | MBR+exFAT | 22/22 (включая окно-инструкцию Secure Boot) |
+
+Тестовые диски NTFS создаются в Linux (ntfs-3g), и ISO на них получается в
+2 кусках; на NTFS, отформатированной Windows, программа резервирует место
+под файл заранее.
+
 ## Что нельзя проверить в этой среде
 
 * **Реальные прошивки и контроллеры USB 2.0/3.0.** В QEMU используются OVMF

@@ -63,6 +63,13 @@ def selftest(app, out: str) -> int:
     except Exception as e:  # noqa: BLE001
         lines.append(f"payload ERROR {e}")
         code = 1
+    from PySide6.QtGui import QPixmap
+    from .sbguide import IMAGES, STEPS
+    pics = [QPixmap(f"{IMAGES}/step{i}.png") for i in range(1, len(STEPS) + 1)]
+    good = sum(1 for p in pics if not p.isNull())
+    lines.append(f"sbguide {good}/{len(STEPS)} pictures")
+    if good != len(STEPS):
+        code = 1
     w = MainWindow()
     w.show()
     for _ in range(20):

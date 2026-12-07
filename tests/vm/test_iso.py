@@ -126,6 +126,9 @@ SCREEN_FAIL = ["mbusb-pe.log", "Windows could not", "media driver your computer 
 # (1.8 GB > the 896 MiB GRUB allows there), the hook stops the entry.
 REFUSE = {("hirens-pe-x64", "bios"): "слишком велик для режима BIOS",
           ("proxmox-ve-9.3-1", "bios"): "предел около 850 МБ"}
+# Refused in BIOS only when the ISO must be copied into RAM (M3r: fragmented
+# file); attached from the drive (M3l) it starts.
+REFUSE_UNLESS_DIRECT = {("proxmox-ve-9.3-1", "bios")}
 
 # The ISO's own GRUB menu (method M1+): (text that shows the menu is up,
 # keys to choose the entry). EL menus default to "Test this media", which
@@ -162,6 +165,14 @@ SB_CERTS = {"uefi-sb": [os.path.join(SB_DIR, "mbusb-sb.cer")] + sorted(
 MENU_WAIT = 120
 
 # VM memory (MiB) when the default 3072 is not enough (ISO kept in RAM).
+# Images that must be attached straight from the drive (no copy into RAM)
+# when the ISO is in one piece on exFAT/NTFS: the marker the helper prints.
+# A fragmented ISO (--fragment) must fall back to the copy into RAM.
+DIRECT = {"debian-netinst-13.8": "MBUSB: the image is mounted on /cdrom from /dev/loop",
+          "proxmox-ve-9.3-1": "MBUSB: the installer reads the image from the drive"}
+RAM_MARK = {"debian-netinst-13.8": "MBUSB: installation media mounted on /cdrom",
+            "proxmox-ve-9.3-1": "found proxmox ISO image inside initrd image"}
+
 MEMORY = {"proxmox-ve-9.3-1": 6144, "debian-netinst-13.8": 3072,
           "hirens-pe-x64": 4096, "winserver-2025-eval": 4096}
 
@@ -314,6 +325,9 @@ def run(case, fw: str, fs: str, fragment: bool = False, space: bool = False,
                     vm.keys(*menu[1])
                     menu = None
                     continue
+                if refuse and (name, fw) in REFUSE_UNLESS_DIRECT and DIRECT[name] in t:
+                    # M3l: the ISO is not in the initrd, so BIOS boots it too
+                    refuse = None
                 if refuse:
                     if refuse in " ".join(t.split()):
                         # The message must stay until Enter (no menu
@@ -368,7 +382,23 @@ def run(case, fw: str, fs: str, fragment: bool = False, space: bool = False,
             res["passed"] = bool(verdict)
             m = re.search(r"mbusb-iso[^(\n]*\((\d+) extent", t)
             res["extents"] = int(m.group(1)) if m else None
-            if fragment and verdict and (not m or int(m.group(1)) < 10):
+            if verdict and not refuse and name in DIRECT and fs in ("exfat", "ntfs"):
+                direct = DIRECT[name] in t
+                res["direct"] = direct
+                # the menu says why it copies into RAM: "... кусками: N"
+                pieces = re.search(r"кусками: (\d+)", t)
+                if pieces:
+                    res["extents"] = int(pieces.group(1))
+                if fragment and (direct or RAM_MARK[name] not in t or not pieces):
+                    res["passed"] = verdict = False
+                    t += "\n[test] a fragmented image must be copied into RAM (M3r)"
+                elif not fragment and pieces and (direct or RAM_MARK[name] not in t):
+                    res["passed"] = verdict = False
+                    t += "\n[test] the menu reported pieces but did not copy into RAM"
+                elif not fragment and not pieces and not direct:
+                    res["passed"] = verdict = False
+                    t += "\n[test] the image was expected to be attached from the drive (M3l)"
+            elif fragment and verdict and (not m or int(m.group(1)) < 10):
                 res["passed"] = False
                 verdict = False
                 t += "\n[test] the image was expected in >= 10 pieces (M3)"
@@ -412,6 +442,8 @@ def main():
     print()
     for r in results:
         ext = f"  extents={r['extents']}" if r.get("extents") else ""
+        if "direct" in r:
+            ext += "  from-drive" if r["direct"] else "  in-RAM"
         print(f"{'PASS' if r['passed'] else 'FAIL'}  {r['name']:44} {r['seconds']} s{ext}")
     return 0 if all(r["passed"] for r in results) else 1
 

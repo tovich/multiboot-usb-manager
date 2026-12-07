@@ -111,6 +111,7 @@ foreach ($spec in @(@{ name = 'mbr-exfat'; scheme = 'mbr'; fs = 'exfat'; wfs = '
   Write-Host $txt
   Check 'GUI self test exit code 0' ($p.ExitCode -eq 0) "$($p.ExitCode)"
   Check 'GUI shows the drive as MultiBoot USB with the image' ($txt -match 'MultiBoot USB 0' -and $txt -match 'memtest.iso')
+  Check 'GUI has all Secure Boot guide pictures' ($txt -match 'sbguide 8/8 pictures')
 
   Remove-Item Env:\MBUSB_TEST_VHD
   Invoke-Diskpart "select vdisk file=`"$vhd`"`ndetach vdisk" | Out-Null

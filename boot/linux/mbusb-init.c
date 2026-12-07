@@ -14,6 +14,19 @@
  *      becomes a CD-like block device with iso9660 on it;
  *   5. unmounts what it mounted and executes the original /init.
  *
+ * mbusb-init --loop=DIR  (used by boot/linux/debian-installer-init)
+ *   Steps 1-3 as above, then, instead of device-mapper (the Debian
+ *   installer's initrd has no dm-mod), attaches the ISO with a read-only
+ *   loop device over the partition (offset = the start of the only extent,
+ *   size limit = the ISO size) and mounts it as iso9660 on DIR. Only an
+ *   ISO in ONE extent can be attached this way; the caller must have loaded
+ *   the loop and isofs modules. Exits 0 on success, 1 on failure; does not
+ *   execute /init.
+ *
+ * mbusb-init --loop-node=FILE  (used by boot/linux/proxmox-init)
+ *   The same loop device, not mounted: FILE becomes a block device node of
+ *   it (the Proxmox installer mounts the ISO from such a path itself).
+ *
  * The distribution then finds its installation/live medium on that device
  * with its own, unchanged logic (label, UUID or a scan of all devices).
  * On any error the reason is printed and the original /init still runs, so
@@ -41,6 +54,7 @@
 #include <time.h>
 #include <unistd.h>
 #include <linux/dm-ioctl.h>
+#include <linux/loop.h>
 
 #define MAP_FILE "/mbusb/map.conf"
 #define DM_NAME "mbusb-iso"
@@ -56,6 +70,8 @@ static unsigned long long fs_serial, iso_size;
 static struct ext ext[MAX_EXT];
 static int n_ext;
 static int wait_secs = 45;
+static const char *loop_dir;	/* --loop=DIR */
+static const char *loop_node;	/* --loop-node=FILE */
 
 static void
 say (const char *fmt, ...)
@@ -400,6 +416,138 @@ dm_create (unsigned maj, unsigned min)
   return rc;
 }
 
+/* Loop device over the partition: /dev/loopN with the ISO (one extent).
+   Returns the open, configured loop device or -1. */
+static int
+loop_create (const char *part, char *loopdev, size_t loopdev_sz)
+{
+  struct loop_info64 info;
+  int ctl, nr, lfd = -1, pfd;
+
+  pfd = open (part, O_RDONLY | O_CLOEXEC);
+  if (pfd < 0)
+    {
+      say ("%s: %s", part, strerror (errno));
+      return -1;
+    }
+  ctl = open ("/dev/loop-control", O_RDWR | O_CLOEXEC);
+  if (ctl < 0)
+    {
+      /* loop-control is misc 10:237 */
+      mknod ("/dev/loop-control", S_IFCHR | 0600, makedev (10, 237));
+      ctl = open ("/dev/loop-control", O_RDWR | O_CLOEXEC);
+    }
+  if (ctl < 0)
+    {
+      say ("loop devices are not available (%s)", strerror (errno));
+      close (pfd);
+      return -1;
+    }
+  nr = ioctl (ctl, LOOP_CTL_GET_FREE);
+  close (ctl);
+  if (nr < 0)
+    {
+      say ("LOOP_CTL_GET_FREE: %s", strerror (errno));
+      close (pfd);
+      return -1;
+    }
+  snprintf (loopdev, loopdev_sz, "/dev/loop%d", nr);
+  lfd = open (loopdev, O_RDONLY | O_CLOEXEC);
+  if (lfd < 0)
+    {
+      mknod (loopdev, S_IFBLK | 0600, makedev (7, nr));
+      lfd = open (loopdev, O_RDONLY | O_CLOEXEC);
+    }
+  if (lfd < 0)
+    {
+      say ("%s: %s", loopdev, strerror (errno));
+      close (pfd);
+      return -1;
+    }
+  if (ioctl (lfd, LOOP_SET_FD, pfd) < 0)
+    {
+      say ("LOOP_SET_FD: %s", strerror (errno));
+      close (pfd);
+      close (lfd);
+      return -1;
+    }
+  close (pfd);
+  memset (&info, 0, sizeof (info));
+  info.lo_offset = ext[0].start * 512ULL;
+  info.lo_sizelimit = iso_size;
+  info.lo_flags = LO_FLAGS_READ_ONLY;
+  snprintf ((char *) info.lo_file_name, sizeof (info.lo_file_name), "mbusb-iso");
+  if (ioctl (lfd, LOOP_SET_STATUS64, &info) < 0)
+    {
+      say ("LOOP_SET_STATUS64: %s", strerror (errno));
+      ioctl (lfd, LOOP_CLR_FD, 0);
+      close (lfd);
+      return -1;
+    }
+  return lfd;
+}
+
+static int
+iso_signature (int fd)
+{
+  unsigned char vd[8];
+  return (pread (fd, vd, sizeof (vd), 32768) == (ssize_t) sizeof (vd)
+	  && memcmp (vd + 1, "CD001", 5) == 0) ? 0 : -1;
+}
+
+static int
+setup_loop (const char *part_name)
+{
+  char part[300], loopdev[64];
+  int lfd;
+
+  if (n_ext != 1)
+    {
+      say ("the image is in %d pieces; a loop device needs one piece", n_ext);
+      return -1;
+    }
+  snprintf (part, sizeof (part), "/dev/%s", part_name);
+  lfd = loop_create (part, loopdev, sizeof (loopdev));
+  if (lfd < 0)
+    return -1;
+  if (iso_signature (lfd))
+    {
+      say ("%s does not contain an ISO 9660 image", loopdev);
+      ioctl (lfd, LOOP_CLR_FD, 0);
+      close (lfd);
+      return -1;
+    }
+  if (loop_node)
+    {
+      struct stat st;
+      if (fstat (lfd, &st) < 0
+	  || (unlink (loop_node), mknod (loop_node, S_IFBLK | 0400, st.st_rdev)) < 0)
+	{
+	  say ("%s: %s", loop_node, strerror (errno));
+	  ioctl (lfd, LOOP_CLR_FD, 0);
+	  close (lfd);
+	  return -1;
+	}
+      close (lfd);
+      say ("the image is available as %s = %s (offset %llu on %s)", loop_node,
+	   loopdev, ext[0].start * 512ULL, part_name);
+      return 0;
+    }
+  mkdir (loop_dir, 0755);
+  if (mount (loopdev, loop_dir, "iso9660", MS_RDONLY, NULL) < 0)
+    {
+      say ("mount %s on %s: %s", loopdev, loop_dir, strerror (errno));
+      ioctl (lfd, LOOP_CLR_FD, 0);
+      close (lfd);
+      return -1;
+    }
+  /* The mount holds the loop device; our descriptor is no longer needed. */
+  close (lfd);
+  say ("the image is mounted on %s from %s (offset %llu on %s)", loop_dir,
+       loopdev, ext[0].start * 512ULL, part_name);
+  return 0;
+}
+
 /* Check the result: an ISO 9660 volume descriptor at 32 KiB. */
 static int
 verify_iso (void)
@@ -474,6 +622,8 @@ setup (void)
       say ("the extent list does not fit into %s", name);
       return -1;
     }
+  if (loop_dir || loop_node)
+    return setup_loop (name);
   if (dm_create (maj, min))
     return -1;
   if (verify_iso ())
@@ -491,9 +641,12 @@ setup (void)
 int
 main (int argc, char **argv)
 {
-  int m_proc, m_sys, m_dev;
+  int m_proc, m_sys, m_dev, rc;
 
-  (void) argc;
+  if (argc == 2 && !strncmp (argv[1], "--loop=", 7) && argv[1][7] == '/')
+    loop_dir = argv[1] + 7;
+  else if (argc == 2 && !strncmp (argv[1], "--loop-node=", 12) && argv[1][12] == '/')
+    loop_node = argv[1] + 12;
   /* initramfs-tools images do not contain these directories: their /init
      creates them. */
   mkdir ("/proc", 0755);
@@ -503,11 +656,24 @@ main (int argc, char **argv)
   m_sys = mount ("sysfs", "/sys", "sysfs", 0, NULL) == 0;
   m_dev = mount ("devtmpfs", "/dev", "devtmpfs", 0, "mode=0755") == 0;
 
-  if (setup ())
+  rc = setup ();
+  if (rc && !loop_dir && !loop_node)
     {
       say ("the image could not be attached; the system will report a "
 	   "missing medium. See docs/BOOT-METHODS.md (M3).");
       sleep (5);
+    }
+  if (loop_dir || loop_node)
+    {
+      /* Called from a script that mounted /proc, /sys and /dev itself (then
+	 the mounts above failed with EBUSY and nothing is unmounted here). */
+      if (m_dev)
+	umount2 ("/dev", MNT_DETACH);
+      if (m_sys)
+	umount ("/sys");
+      if (m_proc)
+	umount ("/proc");
+      return rc ? 1 : 0;
     }
 
   /* The original /init mounts these itself. */

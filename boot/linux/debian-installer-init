@@ -1,10 +1,13 @@
 #!/bin/sh
-# MultiBoot USB Manager — подготовка установщика Debian (метод M3r).
+# MultiBoot USB Manager — подготовка установщика Debian (методы M3l и M3r).
 #
 # Запускается ядром раньше штатного /init установщика (параметр
 # rdinit=/mbusb/init). GRUB положил в initramfs (через newc:):
-#   /mbusb/image.iso         — сам ISO (целиком в памяти)
 #   /mbusb/loop-modules.udeb — модуль loop из пула ЭТОГО ЖЕ ISO (версия ядра совпадает)
+# и одно из двух:
+#   M3l: /mbusb/map.conf + /mbusb/mbusb-init — где ISO лежит на разделе
+#        (одним куском); ISO подключается прямо с флешки, без копирования;
+#   M3r: /mbusb/image.iso — сам ISO, целиком в памяти.
 # Скрипт подключает ISO через loop и монтирует его в /cdrom. cdrom-detect
 # установщика видит смонтированный /cdrom и считает носитель найденным
 # (cdrom-detect.postinst: "mount | grep -q 'on /cdrom' && ... exit 0").
@@ -19,28 +22,47 @@ mount -t proc proc /proc
 mount -t sysfs sysfs /sys
 mount -t devtmpfs devtmpfs /dev 2>/dev/null
 
-ok=no
-if [ -f /mbusb/image.iso ] && [ -f /mbusb/loop-modules.udeb ]; then
+# Модуль loop из udeb того же ISO. В initrd нет modules.dep (есть только
+# modules.dep.bin), /lib — символическая ссылка, поэтому модуль
+# распаковывается отдельно и загружается по пути.
+load_loop() {
 	mkdir -p /tmp/mbusb-udeb
-	# The initrd has no modules.dep yet (depmod runs later) and /lib is a
-	# symlink, so the module is unpacked aside and loaded by its path.
 	if (cd /tmp/mbusb-udeb && ar x /mbusb/loop-modules.udeb data.tar.xz \
 		&& unxz -c data.tar.xz | tar -x); then
 		for m in $(find /tmp/mbusb-udeb -name 'loop.ko*') \
 			 $(find /lib/modules/ -name 'isofs.ko*'); do
 			insmod "$m" 2>/dev/null
 		done
+		rc=0
+	else
+		say "loop-modules.udeb could not be unpacked"
+		rc=1
+	fi
+	rm -rf /tmp/mbusb-udeb
+	rm -f /mbusb/loop-modules.udeb
+	return $rc
+}
+
+ok=no
+if [ ! -f /mbusb/loop-modules.udeb ]; then
+	say "files from the boot menu are missing in the initramfs"
+elif [ -f /mbusb/map.conf ] && [ -x /mbusb/mbusb-init ]; then
+	# Без копирования в память: ISO лежит на разделе флешки одним куском,
+	# mbusb-init находит раздел (драйверы USB из initrd) и подключает этот
+	# кусок как loop-устройство, смонтированное в /cdrom.
+	if load_loop && /mbusb/mbusb-init --loop=/cdrom; then
+		ok=yes
+	fi
+elif [ -f /mbusb/image.iso ]; then
+	# ISO целиком в памяти (файл записан на флешку несколькими кусками).
+	if load_loop; then
 		mkdir -p /cdrom
 		if mount -t iso9660 -o loop,ro /mbusb/image.iso /cdrom; then
 			ok=yes
 		else
 			say "the image could not be mounted as iso9660"
 		fi
-	else
-		say "loop-modules.udeb could not be unpacked"
 	fi
-	rm -rf /tmp/mbusb-udeb
-	rm -f /mbusb/loop-modules.udeb
 else
 	say "files from the boot menu are missing in the initramfs"
 fi

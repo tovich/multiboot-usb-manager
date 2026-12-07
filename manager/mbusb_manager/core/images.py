@@ -319,6 +319,12 @@ class Cancelled(Exception):
 
 Progress = Callable[[int, int], None]  # (done bytes, total bytes)
 CHUNK = 4 << 20
+# Written data is forced to the drive every SYNC_EVERY bytes. Without this
+# Windows takes the whole image into its write cache at memory speed: the
+# progress reaches 100 % at once, then the final fsync waits for minutes and
+# "Cancel" cannot be honoured. With it the progress follows the real speed
+# of the drive and a cancel takes effect within one block.
+SYNC_EVERY = 16 * 1024 * 1024
 
 
 def target_path(root: str, src: str, category: str | None = None) -> str:
@@ -347,6 +353,7 @@ def copy_image(src: str, root: str, rel: str, *, fs: str = "", progress: Progres
     tmp = dst + ".part"
     h = hashlib.sha256() if want_sha256 else None
     done = 0
+    unsynced = 0
     last = 0.0
     try:
         with open(src, "rb") as fi, open(tmp, "wb") as fo:
@@ -365,6 +372,11 @@ def copy_image(src: str, root: str, rel: str, *, fs: str = "", progress: Progres
                 if h:
                     h.update(buf)
                 done += len(buf)
+                unsynced += len(buf)
+                if unsynced >= SYNC_EVERY:
+                    fo.flush()
+                    os.fsync(fo.fileno())
+                    unsynced = 0
                 if progress and (time.monotonic() - last > 0.2 or done == size):
                     last = time.monotonic()
                     progress(done, size)
