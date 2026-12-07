@@ -47,6 +47,8 @@ class VM:
     # Keep the UEFI variables of the previous start (MokNew written by GRUB,
     # MokList after enrollment) instead of a fresh copy.
     keep_vars: bool = False
+    # Certificates (PEM/DER) put into the firmware's revocation list dbx.
+    dbx_certs: tuple[str, ...] = ()
 
     def _virt_fw_vars(self, vars_fd: str, *args: str) -> None:
         tool = shutil.which("virt-fw-vars") or os.path.join(
@@ -117,6 +119,9 @@ class VM:
                 shutil.copyfile(OVMF_VARS_SB if sb else OVMF_VARS, vars_copy)
                 if self.fw_resolution:
                     self._set_fw_resolution(vars_copy, *self.fw_resolution)
+                for cert in self.dbx_certs:
+                    self._virt_fw_vars(vars_copy, "--add-dbx-cert",
+                                       "77fa9abd-0359-4d32-bd60-28f4e78f784b", cert)
                 for i, cert in enumerate(self.mok_certs):
                     self._virt_fw_vars(vars_copy, "--add-mok",
                                        f"7a3d6b2e-5c1f-4e8a-9b40-4d42555342{i:02x}", cert)

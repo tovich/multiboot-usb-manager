@@ -27,6 +27,7 @@
 #include <grub/misc.h>
 #include <grub/mm.h>
 #include <grub/charset.h>
+#include <grub/env.h>
 #include "mbusb.h"
 
 #define VFS_MAX_FILES 16
@@ -430,6 +431,7 @@ mbusb_cmd_efivfs_boot_impl (int argc, char **args)
   grub_err_t err = GRUB_ERR_NONE;
   int i, first = -1;
 
+  grub_env_set ("mbusb_exit_text", "");
   for (i = 0; i < argc; i++)
     if (grub_strncmp (args[i], "--", 2) != 0)
       {
@@ -521,7 +523,23 @@ mbusb_cmd_efivfs_boot_impl (int argc, char **args)
   grub_errno = GRUB_ERR_NONE;
   st = grub_efi_start_image (image, &exit_size, &exit_data);
   if (exit_data)
-    b->free_pool (exit_data);
+    {
+      /* ExitData starts with a null-terminated UCS-2 string (UEFI spec):
+	 the loader's own error message (our wimboot passes it), kept in
+	 mbusb_exit_text for the error screen. Printable ASCII only. */
+      char text[256];
+      grub_size_t n = 0, k, max = exit_size / sizeof (grub_efi_char16_t);
+      for (k = 0; k < max && exit_data[k] && n + 1 < sizeof (text); k++)
+	if (exit_data[k] >= 0x20 && exit_data[k] < 0x7f)
+	  text[n++] = (char) exit_data[k];
+	else if (exit_data[k] == '\n' && n && text[n - 1] != ' ')
+	  text[n++] = ' ';
+      while (n && text[n - 1] == ' ')
+	n--;
+      text[n] = 0;
+      grub_env_set ("mbusb_exit_text", text);
+      b->free_pool (exit_data);
+    }
   err = grub_error (GRUB_ERR_BAD_OS, "%s returned (%lx)", args[first],
 		    (unsigned long) st);
 

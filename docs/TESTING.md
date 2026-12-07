@@ -193,7 +193,13 @@ Boot и ключами Microsoft (`OVMF_CODE_4M.secboot.fd`, `OVMF_VARS_4M.ms.fd
 OUT=... python3 tests/vm/test_iso.py --combos uefi-sb:exfat         # MOK: ключ проекта + ключи дистрибутивов
 OUT=... python3 tests/vm/test_iso.py --combos uefi-sb0:exfat        # MOK: только ключ проекта
 OUT=... python3 tests/vm/test_iso.py --only winserver --combos uefi-sb:ntfs
+OUT=... python3 tests/vm/test_iso.py --only winserver --combos uefi-sbx:exfat # PCA 2011 в dbx
 ```
+
+В режиме `uefi-sbx` сертификат «Microsoft Windows Production PCA 2011»,
+извлечённый из `bootx64.efi` образа (`grub-fstest` и `pe-listsigs`), вносится в
+dbx OVMF. Тест ожидает экран «Прошивка (Secure Boot) запретила загрузчик
+Windows из образа» с сообщением wimboot `LoadImage 0x800000000000001a`.
 
 Для неподписанных систем (Arch, SystemRescue, Memtest86+) тест ожидает
 сообщение «отключите Secure Boot», для Ubuntu, Mint, Alma, CentOS, Fedora и

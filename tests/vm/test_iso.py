@@ -24,6 +24,8 @@ Secure Boot (OVMF with Microsoft keys, Secure Boot on):
              list (state after both MokManager steps of docs/SECURE-BOOT.md)
   uefi-sb0   only the project key: distribution kernels must be refused
              with the Secure Boot hint, Debian-signed ones must start
+  uefi-sbx   uefi-sb plus the CA of older Windows boot managers in dbx:
+             Windows images must be refused with the Secure Boot reason
 
 Usage: test_iso.py [--only SUBSTRING] [--fw uefi|bios] [--fs exfat|ntfs]
                    [--combos uefi:exfat,bios:ntfs] [--fragment] [--space]
@@ -34,6 +36,7 @@ from __future__ import annotations
 import argparse
 import functools
 import json
+import subprocess
 import os
 import re
 import sys
@@ -156,11 +159,33 @@ for _n in ("ubuntu-server-24.04.3", "mint-22.3-xfce", "alma-9.9-boot",
            "centos-stream-9-boot", "fedora-server-44-netinst", "proxmox-ve-9.3-1"):
     REFUSE[(_n, "uefi-sb0")] = "доверять ключам дистрибутивов"
 
+# uefi-sbx: like uefi-sb, plus "Microsoft Windows Production PCA 2011" (the
+# CA of Windows boot managers before 2024) in dbx, as on a PC after
+# Microsoft's revocation step: the firmware refuses the boot manager of the
+# image; the menu must say so (wimboot passes the LoadImage status).
+REFUSE[("winserver-2025-eval", "uefi-sbx")] = "запретила загрузчик Windows из образа"
+
 SB_DIR = os.path.join(ROOT, "boot", "secureboot")
 SB_CERTS = {"uefi-sb": [os.path.join(SB_DIR, "mbusb-sb.cer")] + sorted(
                 os.path.join(SB_DIR, "distro", f)
                 for f in os.listdir(os.path.join(SB_DIR, "distro"))),
             "uefi-sb0": [os.path.join(SB_DIR, "mbusb-sb.cer")]}
+SB_CERTS["uefi-sbx"] = SB_CERTS["uefi-sb"]
+
+
+def windows_pca2011(iso: str, work: str) -> str:
+    """The CA certificate of the image's Windows boot manager (PEM),
+    extracted with grub-fstest (UDF) and pe-listsigs (virt-firmware)."""
+    fstest = os.path.join(os.environ.get("OUT", os.path.join(ROOT, "out")),
+                          "work", "build-pc", "grub-fstest")
+    efi = os.path.join(work, "bootx64.efi")
+    subprocess.run([fstest, iso, "cp", "(loop0)/efi/boot/bootx64.efi", efi], check=True)
+    tool = os.path.join(os.path.dirname(sys.executable), "pe-listsigs")
+    subprocess.run([tool, "-x", efi], check=True, cwd=work, stdout=subprocess.DEVNULL)
+    pem = os.path.join(work, "MicrosoftWindowsProductionPCA2011.pem")
+    if not os.path.exists(pem):
+        raise RuntimeError("the boot manager is not signed by Windows Production PCA 2011")
+    return pem
 
 MENU_WAIT = 120
 
@@ -297,6 +322,8 @@ def run(case, fw: str, fs: str, fragment: bool = False, space: bool = False,
                 memory=MEMORY.get(name, 3072), name="vm",
                 vga="virtio" if name in SCREEN else None)
         vm.mok_certs = tuple(SB_CERTS.get(fw, ()))
+        if fw == "uefi-sbx":
+            vm.dbx_certs = (windows_pca2011(os.path.join(ISO_DIR, isofile), work),)
         with vm:
             vm.wait_serial("GNU GRUB  version", timeout=300)
             time.sleep(3)

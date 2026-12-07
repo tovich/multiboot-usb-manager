@@ -67,9 +67,13 @@ make test-iso   # tests/vm/test_iso.py: загрузка настоящих ISO 
 
 1. Скачивает исходники wimboot 2.9.0 (проект iPXE, GPL-2.0+) и проверяет
    SHA256 из `third_party/sources.lock`.
-2. Собирает `wimboot.x86_64` (один файл для BIOS и UEFI x64). Подписывает
+2. Накладывает патчи `boot/wimboot-patches/*.patch`. Патч 0001 передаёт
+   текст фатальной ошибки вызвавшей программе как ExitData (UEFI) и
+   добавляет код LoadImage() к «Could not load any bootloaders»: меню
+   показывает это сообщение на экране ошибки. Режим BIOS не меняется.
+3. Собирает `wimboot.x86_64` (один файл для BIOS и UEFI x64). Подписывает
    его для Secure Boot `build-payload.sh`.
-3. Собирает `boot/windows/mbusb-pe.c` кросс-компилятором MinGW в
+4. Собирает `boot/windows/mbusb-pe.c` кросс-компилятором MinGW в
    `mbusb-pe.exe` (консольное приложение Win32, импортирует только
    KERNEL32, USER32, msvcrt и VirtDisk из состава WinPE).
 

@@ -1,0 +1,90 @@
+wimboot: hand the error message to the caller as ExitData (UEFI)
+
+Upstream wimboot prints a fatal error and calls Exit() at once, so the boot
+menu that started it redraws the screen and the message is lost (seen as
+"the loaded system returned to the menu" with no reason). die() now also
+passes the message as ExitData (a null-terminated UCS-2 string from
+AllocatePool, as the UEFI spec defines it); mbusb_efivfs_boot puts it into
+the GRUB variable mbusb_exit_text. "Could not load any bootloaders" now
+names the LoadImage() status (e.g. 0x800000000000001a = Security Violation:
+the firmware refused the Windows boot manager of the image).
+The BIOS path is unchanged.
+
+diff -ru a/src/die.c b/src/die.c
+--- a/src/die.c	2025-11-18 02:54:31.000000000 +0300
++++ b/src/die.c	2026-12-07 14:13:04.614246339 +0300
+@@ -38,19 +38,40 @@
+ void die ( const char *fmt, ... ) {
+ 	EFI_BOOT_SERVICES *bs;
+ 	EFI_RUNTIME_SERVICES *rs;
++	static char msg[256];
++	CHAR16 *wmsg = NULL;
++	UINTN wsize = 0;
++	unsigned int i;
+ 	va_list args;
+ 
+ 	/* Print message */
+ 	va_start ( args, fmt );
+-	vprintf ( fmt, args );
++	vsnprintf ( msg, sizeof ( msg ), fmt, args );
+ 	va_end ( args );
++	printf ( "%s", msg );
+ 
+ 	/* Reboot or exit as applicable */
+ 	if ( efi_systab ) {
+ 
+-		/* Exit */
++		/* Exit, handing the message to the caller as ExitData
++		 * (a null-terminated string from AllocatePool, UEFI
++		 * spec. "EFI_BOOT_SERVICES.Exit()"), so that the boot
++		 * menu can show why the boot failed after the screen
++		 * has been redrawn.
++		 */
+ 		bs = efi_systab->BootServices;
+-		bs->Exit ( efi_image_handle, EFI_LOAD_ERROR, 0, NULL );
++		for ( i = 0 ; msg[i] ; i++ ) {}
++		if ( bs->AllocatePool ( EfiBootServicesData,
++					( ( i + 1 ) * sizeof ( wmsg[0] ) ),
++					( ( void ** ) &wmsg ) ) == 0 ) {
++			for ( i = 0 ; msg[i] ; i++ )
++				wmsg[i] = ( ( unsigned char ) msg[i] );
++			wmsg[i] = 0;
++			wsize = ( ( i + 1 ) * sizeof ( wmsg[0] ) );
++		} else {
++			wmsg = NULL;
++		}
++		bs->Exit ( efi_image_handle, EFI_LOAD_ERROR, wsize, wmsg );
+ 		printf ( "Failed to exit\n" );
+ 		rs = efi_systab->RuntimeServices;
+ 		rs->ResetSystem ( EfiResetWarm, 0, 0, NULL );
+diff -ru a/src/efiboot.c b/src/efiboot.c
+--- a/src/efiboot.c	2025-11-18 02:54:31.000000000 +0300
++++ b/src/efiboot.c	2026-12-07 14:13:12.478274502 +0300
+@@ -127,6 +127,9 @@
+ 	}
+ }
+ 
++/** Status of the last failed LoadImage() */
++static EFI_STATUS efi_load_rc;
++
+ /**
+  * Try loading EFI image
+  *
+@@ -163,6 +166,7 @@
+ 				       data, file->len, &handle ) ) != 0 ) {
+ 		DBG ( "Could not load %s: %#lx\n",
+ 		      file->name, ( ( unsigned long ) efirc ) );
++		efi_load_rc = efirc;
+ 		bs->FreePages ( phys, pages );
+ 		file->filename = file->name;
+ 		return NULL;
+@@ -196,7 +200,8 @@
+ 	} else if ( bootmgfw && ( handle = efi_load ( bootmgfw ) ) ) {
+ 		file = bootmgfw;
+ 	} else {
+-		die ( "Could not load any bootloaders\n" );
++		die ( "Could not load any bootloaders: LoadImage %#lx\n",
++		      ( ( unsigned long ) efi_load_rc ) );
+ 	}
+ 
+ 	/* Get loaded image protocol */

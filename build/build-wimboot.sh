@@ -15,6 +15,9 @@ src=$OUT/work/wimboot-$ver
 rm -rf "$src"
 mkdir -p "$OUT/work" "$OUT/windows"
 tar -xzf "$MBUSB_CACHE/wimboot-v$ver.tar.gz" -C "$OUT/work"
+for p in "$root"/boot/wimboot-patches/*.patch; do
+	patch -s -p1 -d "$src" <"$p"
+done
 # Only the 64-bit binary is built (BIOS + x86_64 UEFI). Signing with pesign
 # is skipped: Secure Boot is not supported in 1.0.
 make -C "$src/src" wimboot.x86_64 >"$OUT/work/wimboot-build.log" 2>&1 || {
