@@ -334,6 +334,42 @@ def target_path(root: str, src: str, category: str | None = None) -> str:
     return "/ISO/" + category_folder(cat) + "/" + name
 
 
+def preallocate(f, size: int) -> None:
+    """Reserve SIZE bytes for the open file F without writing them.
+
+    Windows: SetFileInformationByHandle(FileAllocationInfo) only allocates
+    clusters (no data is written, the file length stays 0). Python's
+    truncate() must not be used there: the C runtime (_chsize_s) extends a
+    file by writing zeros, i.e. the whole image size once more, minutes on a
+    USB 2.0 drive with no progress and no way to cancel.
+    Elsewhere: ftruncate (a sparse extension, also writes nothing).
+    Failures are ignored: the copy works without it, only less contiguous.
+    """
+    try:
+        if os.name == "nt":
+            import ctypes
+            import msvcrt
+            from ctypes import wintypes
+
+            class FILE_ALLOCATION_INFO(ctypes.Structure):
+                _fields_ = [("AllocationSize", ctypes.c_longlong)]
+
+            k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            k32.SetFileInformationByHandle.argtypes = [wintypes.HANDLE, ctypes.c_int,
+                                                       ctypes.c_void_p, wintypes.DWORD]
+            k32.SetFileInformationByHandle.restype = wintypes.BOOL
+            info = FILE_ALLOCATION_INFO(size)
+            FILE_ALLOCATION_INFO_CLASS = 5  # FileAllocationInfo
+            k32.SetFileInformationByHandle(msvcrt.get_osfhandle(f.fileno()),
+                                           FILE_ALLOCATION_INFO_CLASS,
+                                           ctypes.byref(info), ctypes.sizeof(info))
+        else:
+            f.truncate(size)
+            f.seek(0)
+    except (OSError, AttributeError, ValueError):
+        pass
+
+
 def copy_image(src: str, root: str, rel: str, *, fs: str = "", progress: Progress | None = None,
                cancel: Callable[[], bool] | None = None, want_sha256: bool = True) -> str | None:
     """Copy SRC to ROOT/REL; returns the SHA256 of the copied data (or None).
@@ -357,11 +393,10 @@ def copy_image(src: str, root: str, rel: str, *, fs: str = "", progress: Progres
     last = 0.0
     try:
         with open(src, "rb") as fi, open(tmp, "wb") as fo:
-            try:  # one allocation up front: fewer fragments (matters for M3)
-                fo.truncate(size)
-                fo.seek(0)
-            except OSError:
-                pass
+            if progress:
+                progress(0, size)
+            # one allocation up front: fewer fragments (matters for M3/M3l)
+            preallocate(fo, size)
             while True:
                 if cancel and cancel():
                     raise Cancelled()

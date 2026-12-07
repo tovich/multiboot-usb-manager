@@ -8,7 +8,8 @@
 #      one prepares the disk; Windows sees an MBUSB volume with the chosen FS;
 #   4. memtest.iso is added (SHA256 checked), listed, "check" finds nothing,
 #      "update" keeps the image, "check" again;
-#   5. the GUI self test lists the disk as MultiBoot USB with the image.
+#   5. a 1 GiB image is copied (copy_check.py): progress at once, one piece;
+#   6. the GUI self test lists the disk as MultiBoot USB with the image.
 # The VHDs are detached and kept in -Out: they are booted in QEMU afterwards
 # (tests/vm/test_vhd_boot.py) to prove that what Windows wrote boots.
 param([Parameter(Mandatory)][string]$Cli, [Parameter(Mandatory)][string]$Gui,
@@ -97,6 +98,10 @@ foreach ($spec in @(@{ name = 'mbr-exfat'; scheme = 'mbr'; fs = 'exfat'; wfs = '
   Check 'check after update: OK' ($r.code -eq 0) $r.out
   $r = RunCli @('ls', '--disk', "$n")
   Check 'image kept after update' ($r.out -match 'memtest.iso')
+
+  # copy of a large image: progress at once, one piece (tests/windows/copy_check.py)
+  python (Join-Path $PSScriptRoot 'copy_check.py') ($vol.DriveLetter + ':\')
+  Check 'large image copy (copy_check.py)' ($LASTEXITCODE -eq 0) "$LASTEXITCODE"
 
   # settings for the QEMU boot test: no timer, menu on the serial port, console=ttyS0
   $root = ($vol.DriveLetter + ':\')
