@@ -42,7 +42,7 @@ def test_copy_cancel_mid_way_removes_partial_file(tmp_path):
 
 
 def test_progress_rate_and_duration():
-    from mbusb_manager.gui.mainwindow import ProgressRate, fmt_duration
+    from mbusb_manager.core.progress import ProgressRate, fmt_duration
     now = [0.0]
     r = ProgressRate(clock=lambda: now[0])
     assert r.update(0, 100_000_000) == (None, None)
