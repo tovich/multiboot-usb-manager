@@ -11,7 +11,8 @@ from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices, QFont
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QFormLayout,
                                QHBoxLayout, QHeaderView, QLabel, QMainWindow, QMessageBox,
-                               QPlainTextEdit, QProgressBar, QPushButton, QSpinBox, QTableWidget,
+                               QPlainTextEdit, QProgressBar, QPushButton, QSizePolicy, QSpinBox,
+                               QTableWidget,
                                QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
 
 from .. import __version__
@@ -157,9 +158,16 @@ class MainWindow(QMainWindow):
 
         bottom = QHBoxLayout()
         self.status = QLabel("Готово")
+        # A long status text is cut off (full text in the tooltip) instead of
+        # squeezing the progress bar.
+        self.status.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         bottom.addWidget(self.status, 1)
         self.progress = QProgressBar()
-        self.progress.setMaximumWidth(360)
+        self.progress.setAlignment(Qt.AlignCenter)
+        # Wide enough for the longest text, e.g. "999.9 ГБ из 999.9 ГБ".
+        need = self.progress.fontMetrics().horizontalAdvance("9999.9 МБ из 9999.9 МБ") + 48
+        self.progress.setMinimumWidth(need)
+        self.progress.setMaximumWidth(max(360, need))
         self.progress.setVisible(False)
         bottom.addWidget(self.progress)
         self.btn_cancel = QPushButton("Отмена")
@@ -172,6 +180,10 @@ class MainWindow(QMainWindow):
         self.refresh_disks()
 
     # ------------------------------------------------------------ helpers
+
+    def _set_status(self, text: str) -> None:
+        self.status.setText(text)
+        self.status.setToolTip(text)
 
     def log(self, text: str) -> None:
         line = f"{_dt.datetime.now():%H:%M:%S}  {text}"
@@ -218,7 +230,7 @@ class MainWindow(QMainWindow):
         t = worker.Task(fn, *args, **kw)
         self.task = t
         self._task_title, self._task_done = title, on_done
-        self.status.setText(title + "…")
+        self._set_status(title + "…")
         self.log(title)
         self.progress.setVisible(True)
         self.progress.setRange(0, 0)
@@ -245,7 +257,7 @@ class MainWindow(QMainWindow):
     def _task_ok(self, res):
         title, cb = self._task_title, self._task_done
         self._task_finish()
-        self.status.setText(title + ": готово")
+        self._set_status(title + ": готово")
         self.log(title + ": готово")
         if cb:
             cb(res)
@@ -255,10 +267,10 @@ class MainWindow(QMainWindow):
         self._task_finish()
         if msg == worker.CANCELLED:
             # The user pressed "Отмена": not an error, no message box.
-            self.status.setText(title + ": отменено")
+            self._set_status(title + ": отменено")
             self.log(title + ": отменено пользователем")
         else:
-            self.status.setText(title + ": ошибка")
+            self._set_status(title + ": ошибка")
             self.error(title, msg)
         self.reload_drive()
 
@@ -552,7 +564,7 @@ class MainWindow(QMainWindow):
         try:
             I.write_settings(self.root, s)
             self.log("settings.ini сохранён")
-            self.status.setText("Настройки сохранены")
+            self._set_status("Настройки сохранены")
         except OSError as e:
             self.error("Настройки", str(e))
 
